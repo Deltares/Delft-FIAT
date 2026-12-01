@@ -79,9 +79,20 @@ def fn_impact(
     # Quickly unpack for readability
     wd, v, rv = hazards
     zn2, zn4 = curves
+    rv *= 3600
 
-    # Setup the outgoing array
-    out = np.zeros(wd.shape)
+    # Setup the impact factor array
+    imf = np.full(wd.shape, fill_value=np.nan, dtype=np.float32)
     # Move through the zones and populate the outgoing array
     maskz1 = (wd * v >= 7) & (v >= 2)
-    return out, maskz1
+    maskz2 = ((wd >= 2.1) & (rv >= 4)) & np.logical_not(maskz1)
+    maskz3 = ((wd >= 2.1) & ((rv >= 0.5) & (rv < 4))) & np.logical_not(maskz1)
+    maskz4 = ((rv < 0.5) | ((rv >= 0.5) & (wd < 2.1))) & np.logical_not(maskz1)
+    # Move through the zones and set the values in the outgoing array
+    imf[maskz1] = 1
+    imf[maskz2] = zn2(wd)[maskz2]
+    z4z3 = zn4(wd)[maskz3]
+    imf[maskz3] = z4z3 + (rv - 0.5)[maskz3] * ((zn2(wd)[maskz3] - z4z3) / 3.5)
+    imf[maskz4] = zn4(wd)[maskz4]
+    # Return the damages as factor times exposure
+    return imf * exposure * fact
