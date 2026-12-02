@@ -219,7 +219,6 @@ model spatial reference ('{get_crs_repr(self.crs)}')"
             handle.collect_records(records)
             _e = time.time() - _s
             logger.info(f"Elapsed time: {round(_e, 2)} seconds")
-
         except BaseException:
             exc_info = sys.exc_info()
             msg = ",".join([str(item) for item in exc_info[1].args])
