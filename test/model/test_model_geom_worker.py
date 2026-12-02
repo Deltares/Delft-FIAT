@@ -7,6 +7,7 @@ from typing import Callable
 
 import netCDF4 as nc4
 import numpy as np
+import pytest
 
 from fiat.driver import FlatGeobufReader, NetcdfReader, fgb
 from fiat.gis import overlay
@@ -53,6 +54,7 @@ def test_feature_worker(
         hazard=hazard_event_data,
         hazard_meta=hazard_meta_run,
         exposure_meta=exposure_geom_meta_run,
+        transform=hazard_event_data.profile.transform,
         fn_hazard=fn_hazard,
         fn_impact=fn_impact,
     )
@@ -79,6 +81,7 @@ def test_feature_worker_risk(
         hazard=hazard_risk_data,
         hazard_meta=hazard_risk_meta_run,
         exposure_meta=exposure_geom_risk_meta_run,
+        transform=hazard_risk_data.profile.transform,
         fn_hazard=fn_hazard,
         fn_impact=fn_impact,
     )
@@ -205,6 +208,7 @@ def test_geom_worker_2d(
         hazard=hazard_event_duration_data,
         hazard_meta=hazard_meta_duration,
         exposure_meta=exposure_meta,
+        transform=hazard_event_duration_data.profile.transform,
         fn_hazard=method.fn_hazard,
         fn_impact=method.fn_impact,
     )
@@ -245,6 +249,7 @@ def test_geom_worker_risk_types(
         hazard=hazard_risk_data,
         hazard_meta=hazard_risk_meta_run,
         exposure_meta=exposure_meta,
+        transform=hazard_risk_data.profile.transform,
         fn_hazard=fn_hazard,
         fn_impact=fn_impact,
     )
@@ -500,3 +505,67 @@ def test_worker_depth_values(
     out = _feature_by_id(open_geom(output_path), 1)
     np.testing.assert_almost_equal(out.get_field("depth_1"), 3.4, decimal=2)
     np.testing.assert_almost_equal(out.get_field("total_damage_1"), 760, decimal=0)
+
+
+@pytest.mark.parametrize("chunk", [(1, 1), (2, 2), (3, 3), (4, 4), (1, 2), (3, 4)])
+def test_worker_chunk_window(
+    tmp_path: Path,
+    open_reader: Callable[..., NetcdfReader],
+    hazard_event_path: Path,
+    run_meta: RunMeta,
+    hazard_meta_run: HazardMeta,
+    exposure_geom_data: FlatGeobufReader,
+    exposure_geom_meta_run: ExposureGeomMeta,
+    chunk: tuple[int, int],
+):
+    # The results per feature with the whole hazard grid loaded
+    hazard = open_reader(hazard_event_path)
+    hazard.load()
+    expected = {}
+    for ft in exposure_geom_data:
+        out_array = np.zeros(exposure_geom_meta_run.new_length, dtype=np.float32)
+        feature_worker(
+            ft=ft,
+            out_array=out_array,
+            run_meta=run_meta,
+            hazard=hazard,
+            hazard_meta=hazard_meta_run,
+            exposure_meta=exposure_geom_meta_run,
+            transform=hazard.profile.transform,
+            fn_hazard=fn_hazard,
+            fn_impact=fn_impact,
+        )
+        expected[ft.get_field("object_id")] = out_array
+
+    # Setup the worker globals (lock + pipeline queue)
+    ctx = get_context("spawn")
+    queue = ctx.Queue(maxsize=100)
+    initialize_pool(None, queue)
+    output_path = Path(tmp_path, "spatial.fgb")
+
+    # Call the function, the worker only loads the window of the chunk
+    worker(
+        output_path=output_path,
+        run_meta=run_meta,
+        hazard=hazard,
+        hazard_meta=hazard_meta_run,
+        exposure=exposure_geom_data,
+        exposure_meta=exposure_geom_meta_run,
+        chunk=chunk,
+    )
+    key, records = queue.get(timeout=10)
+    _finalize(key, records, exposure_geom_data, exposure_geom_meta_run.new)
+
+    # Assert the loaded window is smaller than the grid
+    assert hazard[0][:].size < np.prod(hazard.profile.shape)
+
+    # Assert the output is the same as with the whole grid
+    g = open_geom(output_path)
+    assert g.profile.size == chunk[1] - chunk[0] + 1
+    for ft in g:
+        values = [ft.get_field(name) for name in exposure_geom_meta_run.new]
+        np.testing.assert_array_almost_equal(
+            values,
+            expected[ft.get_field("object_id")],
+            decimal=2,
+        )
