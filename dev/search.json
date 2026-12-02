@@ -299,7 +299,7 @@
     "href": "changelog.html",
     "title": "What’s new?",
     "section": "",
-    "text": "These are the unreleased changes.\n\n\n\nMultiple vulnerability datasets in one file (netCDF)\nSupport for category based grid calculations\nSupport for writing geoTIFF files\n\n\n\n\n\nMore verbose settings file\nRisk mode is defined globally\nVector files now purely use the fast FlatGeobuf format\n\n\n\n\n\n\n\n\nNumerous fixes\n\n\n\n\n\nCSV vulnerability files",
+    "text": "These are the unreleased changes.\n\n\n\nMultiple vulnerability datasets in one file (netCDF)\nSupport for category based grid calculations\nSupport for writing geoTIFF files\nGrid layers (default and categorized) can combine multiple vulnerability datasets that share an axis type in one calculation, in the order of the links\n\n\n\n\n\nMore verbose settings file\nRisk mode is defined globally\nVector files now purely use the fast FlatGeobuf format\n\n\n\n\n\n\n\n\nNumerous fixes\n\n\n\n\n\nCSV vulnerability files",
     "crumbs": [
       "Developments",
       "What's new?"
@@ -310,7 +310,7 @@
     "href": "changelog.html#unreleased",
     "title": "What’s new?",
     "section": "",
-    "text": "These are the unreleased changes.\n\n\n\nMultiple vulnerability datasets in one file (netCDF)\nSupport for category based grid calculations\nSupport for writing geoTIFF files\n\n\n\n\n\nMore verbose settings file\nRisk mode is defined globally\nVector files now purely use the fast FlatGeobuf format\n\n\n\n\n\n\n\n\nNumerous fixes\n\n\n\n\n\nCSV vulnerability files",
+    "text": "These are the unreleased changes.\n\n\n\nMultiple vulnerability datasets in one file (netCDF)\nSupport for category based grid calculations\nSupport for writing geoTIFF files\nGrid layers (default and categorized) can combine multiple vulnerability datasets that share an axis type in one calculation, in the order of the links\n\n\n\n\n\nMore verbose settings file\nRisk mode is defined globally\nVector files now purely use the fast FlatGeobuf format\n\n\n\n\n\n\n\n\nNumerous fixes\n\n\n\n\n\nCSV vulnerability files",
     "crumbs": [
       "Developments",
       "What's new?"
