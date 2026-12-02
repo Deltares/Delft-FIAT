@@ -1062,6 +1062,57 @@ def test_get_exposure_grid_meta_combined_duplicate_type(
         )
 
 
+def test_get_exposure_grid_meta_shared_axis(
+    variables,
+    exposure_grid_data: NetcdfReader,
+    run_meta: RunMeta,
+    hazard_meta_casualties: HazardMeta,
+    vulnerability_zones_meta: VulnerabilityMeta,
+):
+    # Both layers link the same datasets, in an order that is not alphabetical
+    meta = get_exposure_grid_meta(
+        exposure=exposure_grid_data,
+        variables=variables.exp_grid(default=["zone4", "zone2"]),
+        run_meta=run_meta,
+        hazard_meta=hazard_meta_casualties,
+        vulnerability_meta=vulnerability_zones_meta,
+    )
+
+    # Assert the output, one unit per layer with the curves in the order of the links
+    ds = vulnerability_zones_meta.datasets
+    assert meta.new == ["exposure1_1", "exposure2_1", "total_1"]
+    assert len(meta.units) == 2
+    assert meta.units[0].method == "casualties"
+    assert meta.units[0].hazard_indices == [(0, 1, 2)]
+    assert meta.units[0].curves == (
+        ds["zone4"].fn["struct_1"],
+        ds["zone2"].fn["struct_1"],
+    )
+    assert meta.units[1].curves == (
+        ds["zone4"].fn["struct_2"],
+        ds["zone2"].fn["struct_2"],
+    )
+    assert meta.totals == [[0, 1]]
+
+
+def test_get_exposure_grid_meta_shared_axis_count(
+    variables,
+    exposure_grid_data: NetcdfReader,
+    run_meta: RunMeta,
+    hazard_meta_casualties: HazardMeta,
+    vulnerability_zones_meta: VulnerabilityMeta,
+):
+    # A single dataset can't be combined by a method that needs two
+    with pytest.raises(FIATDataError, match="number of datasets"):
+        get_exposure_grid_meta(
+            exposure=exposure_grid_data,
+            variables=variables.exp_grid(default="zone2"),
+            run_meta=run_meta,
+            hazard_meta=hazard_meta_casualties,
+            vulnerability_meta=vulnerability_zones_meta,
+        )
+
+
 def test_get_exposure_grid_meta_cat(
     variables,
     exposure_grid_cat_data: NetcdfReader,
@@ -1176,6 +1227,33 @@ def test_get_exposure_grid_meta_cat_several_units(
         "exposure_values_default_2d_1",
         "total_1",
     ]
+
+
+def test_get_exposure_grid_meta_cat_shared_axis(
+    variables,
+    exposure_grid_cat_data: NetcdfReader,
+    run_meta: RunMeta,
+    hazard_meta_casualties: HazardMeta,
+    vulnerability_zones_cat_meta: VulnerabilityMeta,
+):
+    # Call the function
+    meta = get_exposure_grid_meta(
+        exposure=exposure_grid_cat_data,
+        variables=[variables.exp_cat()]
+        + variables.exp_values(
+            exposure_values=["zone2", "zone4"], exposure_values2=["zone4", "zone2"]
+        ),
+        run_meta=run_meta,
+        hazard_meta=hazard_meta_casualties,
+        vulnerability_meta=vulnerability_zones_cat_meta,
+    )
+
+    # Assert the output, one unit per value variable with both curves per category
+    ds = vulnerability_zones_cat_meta.datasets
+    assert meta.new == ["exposure_values_1", "exposure_values2_1", "total_1"]
+    assert len(meta.units) == 2
+    assert meta.units[0].curves[1] == (ds["zone2"].fn[1], ds["zone4"].fn[1])
+    assert meta.units[1].curves[2] == (ds["zone4"].fn[2], ds["zone2"].fn[2])
 
 
 def test_get_exposure_grid_meta_cat_uniform(

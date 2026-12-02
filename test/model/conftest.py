@@ -15,6 +15,7 @@ from fiat.model.meta import (
     ExposureGridMeta,
     HazardMeta,
     RunMeta,
+    VulnerabilityDataset,
     VulnerabilityMeta,
     get_exposure_grid_meta,
     get_hazard_meta,
@@ -440,6 +441,20 @@ def hazard_event_duration_data(
 
 
 @pytest.fixture(scope="session")
+def hazard_meta_casualties() -> HazardMeta:
+    meta = HazardMeta(
+        density=None,
+        ids=["1"],
+        indices_run=[[0, 1, 2]],
+        indices_type=[[0, 1, 2]],
+        length=1,
+        rp=None,
+        types=["water_depth", "velocity", "rising_velocity"],
+    )
+    return meta
+
+
+@pytest.fixture(scope="session")
 def hazard_meta_duration(event_map_duration_path: Path) -> HazardMeta:
     with NetcdfReader(event_map_duration_path) as ds:
         return get_hazard_meta(
@@ -490,6 +505,21 @@ def run_risk_meta() -> RunMeta:
     return meta
 
 
+# Two datasets with the same axis type, combined by the casualties method
+def _zones_meta(curves: list) -> VulnerabilityMeta:
+    datasets = {
+        name: VulnerabilityDataset(
+            axis_types=("water_depth",),
+            curve_ids=curves,
+            fn={curve: (lambda x, n=name, c=curve: (n, c)) for curve in curves},
+            method="casualties",
+            name=name,
+        )
+        for name in ("zone2", "zone4")
+    }
+    return VulnerabilityMeta(datasets=datasets)
+
+
 # The readers are closed after deriving the metadata, as netCDF4 can crash when
 # files with string coordinates are reopened while another handle is still open
 @pytest.fixture(scope="session")
@@ -522,6 +552,16 @@ def vulnerability_multi_meta(curves_multi_path: Path) -> VulnerabilityMeta:
 def vulnerability_2d_meta(curves_2d_path: Path) -> VulnerabilityMeta:
     with NetcdfReader(curves_2d_path) as ds:
         return get_vulnerability_meta(ds, [Vars.vuln_2d()], names=[DEFAULT])
+
+
+@pytest.fixture(scope="session")
+def vulnerability_zones_cat_meta() -> VulnerabilityMeta:
+    return _zones_meta([1, 2])
+
+
+@pytest.fixture(scope="session")
+def vulnerability_zones_meta() -> VulnerabilityMeta:
+    return _zones_meta(["struct_1", "struct_2"])
 
 
 # Aliases of the old fixture names, used by the grid/geom meta and worker tests
