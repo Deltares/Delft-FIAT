@@ -696,16 +696,7 @@ def test_check_vuln_group_fail():
             method_axis_types=method_axis_types,
         )
 
-
-def test_check_vuln_group_shared_axis():
-    # Datasets sharing the (single) method axis are allowed
-    check_vuln_group(
-        layer="exp",
-        method="casualties",
-        ndatasets=2,
-        axis_types=["water_depth", "water_depth"],
-        method_axis_types=["water_depth"],
-    )
+    # Axis types not among the method's when the datasets share an axis
     with pytest.raises(FIATDataError, match="do not match"):
         check_vuln_group(
             layer="exp",
@@ -724,6 +715,15 @@ def test_check_vuln_group_pass():
         ndatasets=2,
         axis_types=["duration", "water_depth"],
         method_axis_types=["water_depth", "duration"],
+    )
+
+    # Datasets can share the axis type when the method has fewer axes than datasets
+    check_vuln_group(
+        layer="exp",
+        method="casualties",
+        ndatasets=2,
+        axis_types=["water_depth", "water_depth"],
+        method_axis_types=["water_depth"],
     )
 
 
