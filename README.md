@@ -14,9 +14,9 @@ Although the package is called `Delft-FIAT`, the package name in Python is `fiat
 
 ```
 # A minimalistic example
-from fiat import Configurations, GeomModel
+from fiat import load_settings, GeomModel
 
-cfg = Configurations.from_file(< file >)
+settings = load_settings(< file >)
 model = GeomModel(cfg)
 model.run()
 ```

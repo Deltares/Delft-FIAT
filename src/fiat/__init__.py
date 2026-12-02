@@ -14,7 +14,7 @@
 ##################################################
 from .model import GeomModel, GridModel
 from .open import open_csv, open_geom, open_grid
-from .settings import Settings
+from .settings import load_settings
 from .version import __version__
 
 __all__ = [
@@ -23,5 +23,5 @@ __all__ = [
     "open_grid",
     "GeomModel",
     "GridModel",
-    "Settings",
+    "load_settings",
 ]
