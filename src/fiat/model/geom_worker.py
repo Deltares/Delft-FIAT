@@ -176,7 +176,7 @@ of the [GeomModel](/api/GeomModel.qmd) object.
     br = world2pixel(hazard.profile.transform, bbox[2], bbox[1])
 
     # Load the data
-    hazard.load(slice(ul[0], br[0]), slice(ul[1], br[1]))
+    hazard.load(slice(ul[1], br[1] + 1), slice(ul[0], br[0] + 1))
     transform = subtransform_from_pixel(hazard.profile.transform, ul, br)
 
     # Setup the buffered FlatGeobuf writer (shared body file + finalize by parent)

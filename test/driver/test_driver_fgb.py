@@ -226,6 +226,14 @@ def test_fgb_reduced_iter_seek(tmp_path: Path):
         assert [ft.get_field("object_id") for ft in feats] == ids[si - 1 : ei]
 
 
+def test_fgb_reduced_iter_no_index(tmp_path: Path):
+    reader = _write_scattered_layer(Path(tmp_path, "empty.fgb"), count=0)
+    assert not reader.indexed
+
+    # Without features there is nothing to seek to
+    assert list(reader.reduced_iter(1, 5)) == []
+
+
 def test_fgb_chunk_bounds(tmp_path: Path):
     reader = _write_scattered_layer(Path(tmp_path, "scattered.fgb"))
     envelopes = np.array([ft.geometry.envelope() for ft in reader])
@@ -246,6 +254,14 @@ def test_fgb_chunk_bounds(tmp_path: Path):
         reader.chunk_bounds(0, 3)
     with pytest.raises(ValueError, match="out of range"):
         reader.chunk_bounds(3, 41)
+
+
+def test_fgb_chunk_bounds_no_index(tmp_path: Path):
+    reader = _write_scattered_layer(Path(tmp_path, "empty.fgb"), count=0)
+
+    # Without an index there are no envelopes to read
+    with pytest.raises(ValueError, match="no spatial index"):
+        reader.chunk_bounds(1, 1)
 
 
 ## CRS handling
