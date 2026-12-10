@@ -539,3 +539,34 @@ def test_geotiff_roundtrip_uncompressed(tmp_path: Path):
     r = GeotiffReader(str(p))
     np.testing.assert_array_equal(r[0].load(), d)
     r.close()
+
+
+@pytest.mark.parametrize("rotated", [True, False])
+def test_geotiff_set_transform(
+    tmp_path: Path,
+    crs_4326: CRS,
+    hazard_event_transform_rotated: tuple,
+    rotated: bool,
+):
+    # Write a grid from a geotransform, with or without rotation
+    gtf = (
+        hazard_event_transform_rotated if rotated else (0.0, 1.0, 0.0, 10.0, 0.0, -1.0)
+    )
+    data = np.arange(12, dtype="f4").reshape(3, 4)
+    w = GeotiffWriter(Path(tmp_path, "foo.tif"))
+    w.set_block_size(16)
+    w.set_transform(gtf, (3, 4))
+    w.set_spatial_ref(crs_4326)
+    w.create_spatial_variable("data")
+    w.variables["data"].set(data, origin=(0, 0))
+    w.close()
+
+    # Read the grid back
+    ds = GeotiffReader(Path(tmp_path, "foo.tif"))
+
+    # Assert the output
+    assert ds.profile.is_rotated == rotated
+    assert ds.profile.shape == (3, 4)
+    np.testing.assert_allclose(ds.profile.transform, gtf)
+    np.testing.assert_array_equal(ds[0].load(), data)
+    ds.close()

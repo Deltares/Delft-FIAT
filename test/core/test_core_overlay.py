@@ -1,4 +1,7 @@
+from typing import Callable
+
 import numpy as np
+import pytest
 
 from fiat._core import cell_mask, clip_masked
 
@@ -69,9 +72,10 @@ def test_clip_masked_empty():
 def test_cell_mask_line(
     footprint_xy: np.ndarray,
     footprint_ends: np.ndarray,
+    footprint_gtf: tuple,
 ):
     # Call the function for a non-areal geometry, only segments hit
-    mask = cell_mask(footprint_xy, footprint_ends, 0, 0.0, 0.0, 1.0, -1.0, 3, 3)
+    mask = cell_mask(footprint_xy, footprint_ends, 0, footprint_gtf, 3, 3)
 
     # Assert the interior cell is not covered
     np.testing.assert_array_equal(
@@ -83,9 +87,30 @@ def test_cell_mask_line(
 def test_cell_mask_areal(
     footprint_xy: np.ndarray,
     footprint_ends: np.ndarray,
+    footprint_gtf: tuple,
 ):
     # Call the function for an areal geometry, interior counts as covered
-    mask = cell_mask(footprint_xy, footprint_ends, 1, 0.0, 0.0, 1.0, -1.0, 3, 3)
+    mask = cell_mask(footprint_xy, footprint_ends, 1, footprint_gtf, 3, 3)
 
     # Assert every cell is covered
     np.testing.assert_array_equal(mask, np.ones((3, 3), dtype=np.float64))
+
+
+@pytest.mark.parametrize("is_areal", [0, 1])
+def test_cell_mask_rotated(
+    footprint_xy: np.ndarray,
+    footprint_ends: np.ndarray,
+    footprint_gtf: tuple,
+    rotate_xy: Callable,
+    rotate_gtf: Callable,
+    is_areal: int,
+):
+    # Rotate both the geometry and the grid
+    xy = np.stack(rotate_xy(footprint_xy[::2], footprint_xy[1::2]), axis=1).ravel()
+
+    # Call the function
+    mask = cell_mask(xy, footprint_ends, is_areal, rotate_gtf(footprint_gtf), 3, 3)
+
+    # Assert the output, equal to the result without rotation
+    expected = cell_mask(footprint_xy, footprint_ends, is_areal, footprint_gtf, 3, 3)
+    np.testing.assert_array_equal(mask, expected)

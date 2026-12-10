@@ -35,3 +35,23 @@ Two formats are supported by fiat when it comes to raster (gridded) files.
 GeoTIFF files are accepted in plain form and in it's cloud optimized form.
 NetCDF files need to comply with the GDAL standard for this format. This entails
 the presense of specific metadata
+
+### Rotated grids
+Grids do not have to be north-up. Any *affine* grid, e.g. the output of a model on a rotated
+grid, is read as is and does not have to be resampled first. This holds for hazard data and
+for grid exposure data. Both the geometry and the grid model support them, with the exception
+of weighted clipping (`clip_weighted`), which is only available for north-up grids.
+
+- **NetCDF**: add the 2D cell centre coordinates `xc` and `yc` (dimensions `(y, x)`, in the
+  coordinate reference system of the file) and list them in the `coordinates` attribute of the
+  data variables. When `xc` and `yc` are present they take precedence over 1D `x`/`y` or
+  `lon`/`lat` axes. The dimensions `y` and `x` do not need a coordinate variable. FIAT fits an affine
+  transform to the coordinates and checks every cell against it.
+- **GeoTIFF**: the transform, including the rotation, is read from the `ModelTransformationTag`
+  (34264). When the model is run on a rotated grid, the GeoTIFF output has this tag as well.
+
+Only grids that are an exact affine map of the cell indices are supported (the cell centres lie on
+a regular, possibly rotated, lattice). Curvilinear or unstructured grids are rejected with an error.
+When the hazard and exposure grid are not identical, the exposure grid is resampled onto the hazard grid,
+which works for rotated grids too. A rotated grid is resampled with a nearest neighbour or linear
+interpolation like any other grid.

@@ -3,12 +3,14 @@
 import math
 from pathlib import Path
 
+import netCDF4 as nc4
 import numpy as np
 from pyproj import Transformer
 from pyproj.crs import CRS
 from scipy.interpolate import RegularGridInterpolator
 
 from fiat.driver import ConstantVariable, NetcdfReader, NetcdfWriter
+from fiat.util import is_rotated
 
 
 def transform_bounds(
@@ -52,7 +54,8 @@ def default_transform(
     Parameters
     ----------
     transform : tuple[float, ...]
-        The geotransform of the source data.
+        The geotransform of the source data, which may be rotated. The suggested
+        geotransform is always north-up.
     width : int
         The width of the source data
     height : int
@@ -67,26 +70,29 @@ def default_transform(
     tuple[tuple[float, ...], int, int]
         The resulting geotransform, width & height in the targer coordinate system.
     """
-    originx, dx, _, originy, _, dy = transform
+    originx, dx, xrot, originy, yrot, dy = transform
 
-    # Create the sample points along the axes
+    # Create the sample points along the axes (in pixel space)
     samples_lon = np.linspace(0, width, n_samples)
     samples_lat = np.linspace(0, height, n_samples)
-
-    xs = []
-    ys = []
-    # Origin horizontal
-    xs.extend(originx + samples_lon * dx)
-    ys.extend(np.full_like(samples_lon, originy))
-    # Origin vertical
-    xs.extend(np.full_like(samples_lat, originx))
-    ys.extend(originy + samples_lat * dy)
-    # Opposed horizontal
-    xs.extend(originx + samples_lon * dx)
-    ys.extend(np.full_like(samples_lon, originy + height * dy))
-    # Opposed vertical
-    xs.extend(np.full_like(samples_lat, originx + width * dx))
-    ys.extend(originy + samples_lat * dy)
+    cols = np.concatenate(
+        [
+            samples_lon,  # Origin horizontal
+            np.zeros_like(samples_lat),  # Origin vertical
+            samples_lon,  # Opposed horizontal
+            np.full_like(samples_lat, width),  # Opposed vertical
+        ]
+    )
+    rows = np.concatenate(
+        [
+            np.zeros_like(samples_lon),
+            samples_lat,
+            np.full_like(samples_lon, height),
+            samples_lat,
+        ]
+    )
+    xs = originx + cols * dx + rows * xrot
+    ys = originy + cols * yrot + rows * dy
 
     # Transform all the samples for possibly the full extent
     xt, yt = transformer.transform(xs, ys)
@@ -98,7 +104,10 @@ def default_transform(
 
     # The inner distance based on the origin and opposing corner diagonally
     origin_t = transformer.transform(originx, originy)
-    opposed_t = transformer.transform(originx + width * dx, originy + height * dy)
+    opposed_t = transformer.transform(
+        originx + width * dx + height * xrot,
+        originy + width * yrot + height * dy,
+    )
     dst_diag_inner = math.hypot(opposed_t[0] - origin_t[0], opposed_t[1] - origin_t[1])
 
     # Get the number of cells in diagonally (even though its not rounded)
@@ -175,26 +184,33 @@ def reproject(
             n_samples=21,
         )
 
-    # Create the lons and lats in the middle of the cells in the target projection
-    lons = np.arange(
-        dst_gtf[0] + 0.5 * dst_gtf[1],
-        dst_gtf[0] + dst_gtf[1] * dst_width,
-        dst_gtf[1],
+    # Create the coordinates in the middle of the cells in the target projection
+    dst_gtf = tuple(float(item) for item in dst_gtf)
+    cols_grid, rows_grid = np.meshgrid(
+        np.arange(dst_width) + 0.5,
+        np.arange(dst_height) + 0.5,
     )
-    lats = np.arange(
-        dst_gtf[3] + 0.5 * dst_gtf[5],
-        dst_gtf[3] + dst_gtf[5] * dst_height,
-        dst_gtf[5],
-    )
-    lons_grid, lats_grid = np.meshgrid(lons, lats)
+    xc = dst_gtf[0] + dst_gtf[1] * cols_grid + dst_gtf[2] * rows_grid
+    yc = dst_gtf[3] + dst_gtf[4] * cols_grid + dst_gtf[5] * rows_grid
+
     # Transform the cell coordinates back the source projection
-    lons_src, lats_src = inverse_transformer.transform(lons_grid, lats_grid)
-    lons_src = lons_src.clip(min=min(ds.profile.xvals), max=max(ds.profile.xvals))
-    lats_src = lats_src.clip(min=min(ds.profile.yvals), max=max(ds.profile.yvals))
+    x_src, y_src = inverse_transformer.transform(xc, yc)
+    # And map them to fractional (row, column) indices of the source grid, where
+    # the cell centres are at integer indices
+    sx0, sa, sb, sy0, sd, se = ds.profile.transform
+    sny, snx = ds.profile.shape
+    det = sa * se - sb * sd
+    cols_src = (se * (x_src - sx0) - sb * (y_src - sy0)) / det - 0.5
+    rows_src = (sa * (y_src - sy0) - sd * (x_src - sx0)) / det - 0.5
+    cols_src = cols_src.clip(min=0, max=snx - 1)
+    rows_src = rows_src.clip(min=0, max=sny - 1)
 
     # Setup the output dataset
     write_ds = NetcdfWriter(write_path)
-    write_ds.create_spatial_dims(lats=lats, lons=lons)
+    if is_rotated(dst_gtf):
+        write_ds.create_rotated_dims(transform=dst_gtf, shape=(dst_height, dst_width))
+    else:
+        write_ds.create_spatial_dims(lats=yc[:, 0], lons=xc[0])
     write_ds.set_spatial_ref(CRS.from_user_input(dst_crs))
     # Set the other dimensions as a well
     for dim in ds.dims.values():
@@ -226,27 +242,32 @@ def reproject(
         attrs = {
             key: value
             for key, value in ds.src.variables[var].__dict__.items()
-            if key not in ("_FillValue", "grid_mapping")
+            if key not in ("_FillValue", "grid_mapping", "coordinates")
         }
         write_ds.src.variables[var].setncatts(attrs)
         # Get the data
         data = var_obj.load()
-        if np.issubdtype(data.dtype, np.floating):
+        if np.issubdtype(data.dtype, np.floating) and var_obj.nodata is not None:
             data[data == var_obj.nodata] = np.nan
+        # Out of bounds cells become nan, or the default fill of integer layers
+        fill = var_obj.nodata
+        if fill is None and not np.issubdtype(data.dtype, np.floating):
+            fill = nc4.default_fillvals[data.dtype.str[1:]]
 
         # Set up the interpolator
         interpolator = RegularGridInterpolator(
-            (ds.profile.yvals, ds.profile.xvals),  # NOTE: order = (lats, lons)
+            (np.arange(sny), np.arange(snx)),  # NOTE: order = (rows, columns)
             data,
             method=method,
             bounds_error=False,
-            fill_value=var_obj.nodata,
+            fill_value=np.nan if fill is None else fill,
         )
 
-        # Resample the data to the new coordinates (in source projection still)
-        pts = np.stack([lats_src, lons_src], axis=-1)  # same order
+        # Resample the data to the new coordinates (in source index space)
+        pts = np.stack([rows_src, cols_src], axis=-1)  # same order
         data_out: np.ndarray = interpolator(pts)
-        data_out[np.isnan(data_out)] = var_obj.nodata
+        if fill is not None:
+            data_out[np.isnan(data_out)] = fill
 
         # Write the array to the dataset variable
         write_ds.variables[var].set(data_out, origin=[0, 0])

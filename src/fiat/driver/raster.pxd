@@ -13,3 +13,4 @@ cdef class GridProfile:
     cdef public object shape_xy
 
     cpdef derive_from_dims(self)
+    cpdef derive_from_transform(self, transform, shape)

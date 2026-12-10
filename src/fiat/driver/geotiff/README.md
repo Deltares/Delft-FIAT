@@ -117,7 +117,8 @@ Cited in `tiff_c.{h,cpp}` at the relevant sites:
 * TIFF 6.0 (Adobe, 1992) — header, IFD, tags, tiling, `SampleFormat`.
 * TIFF Technical Note 2 — Adobe Deflate (compression 8).
 * OGC GeoTIFF 1.1 (OGC 19-008r4) — `ModelPixelScaleTag` (33550),
-  `ModelTiepointTag` (33922), `GeoKeyDirectoryTag` (34735),
+  `ModelTiepointTag` (33922), `ModelTransformationTag` (34264, used for rotated
+  grids), `GeoKeyDirectoryTag` (34735),
   `GeoAsciiParamsTag` (34737) and the geo-keys.
 * OGC Cloud Optimized GeoTIFF 1.0 (OGC 21-026) — header-first IFD layout, tiled,
   overviews ordered full-resolution → coarsest.

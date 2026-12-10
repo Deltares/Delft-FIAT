@@ -10,6 +10,7 @@ from pyproj.crs import CRS
 
 from fiat.container import Container
 from fiat.error import FIATDataError
+from fiat.gis.util import equal_transform
 from fiat.log import spawn_logger
 from fiat.util import FIAT_METHOD, get_crs_repr
 
@@ -55,10 +56,14 @@ match the CRS of the exposure data ({get_crs_repr(exp.profile.crs)})"
         logger.warning(msg)
         return False
 
-    gtf1 = [round(_n, 2) for _n in haz.profile.transform]
-    gtf2 = [round(_n, 2) for _n in exp.profile.transform]
+    gtf1 = [round(_n, 6) for _n in haz.profile.transform]
+    gtf2 = [round(_n, 6) for _n in exp.profile.transform]
 
-    if gtf1 != gtf2:
+    if not equal_transform(
+        haz.profile.transform,
+        exp.profile.transform,
+        haz.profile.shape,
+    ):
         msg = f"Geotransform of hazard data ({gtf1}) does not match geotransform of \
 exposure data ({gtf2})"
         logger.warning(msg)

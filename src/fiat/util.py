@@ -133,6 +133,8 @@ OBJECT_ID = "object_id"
 
 ## Define data values
 NODATA_VALUE = -9999
+# Maximum deviation of an affine grid, relative to the cell size
+AFFINE_RTOL = 1e-3
 
 ## Define function variables for FIAT
 BLACKLIST = type, ModuleType, FunctionType
@@ -379,6 +381,23 @@ def flatten_dict(
 
 
 # GIS related utility
+def is_rotated(gtf: tuple[float, ...]) -> bool:
+    """Return whether a geotransform has a rotation (or shear) term.
+
+    Parameters
+    ----------
+    gtf : tuple[float, ...]
+        The geotransform of a grid dataset.
+        Has the following shape: (left, xres, xrot, upper, yrot, yres).
+
+    Returns
+    -------
+    bool
+        True when the grid is rotated.
+    """
+    return gtf[2] != 0 or gtf[4] != 0
+
+
 def get_crs_repr(
     crs: CRS,
 ) -> str:

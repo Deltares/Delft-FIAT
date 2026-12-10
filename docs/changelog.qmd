@@ -8,18 +8,22 @@ These are the unreleased changes.
 ### Added
 - Multiple vulnerability datasets in one file (netCDF)
 - Support for category based grid calculations
+- Support for rotated (affine) grids as hazard and grid exposure data (NetCDF and GeoTIFF)
 - Support for writing geoTIFF files
 - Grid layers (default and categorized) can combine multiple vulnerability datasets that share an axis type in one calculation, in the order of the links
+- `settings.nodata` for hazard and grid exposure to set the nodata value of netCDF layers without `_FillValue`
 
 ### Changed
 - More verbose settings file
 - Risk mode is defined globally
 - Vector files now purely use the fast FlatGeobuf format
+- Reprojecting a grid (`reproject`) interpolates in the index space of the source grid
 
 ### Deprecated
 
 ### Fixed
 - Numerous fixes
+- Opening netCDF files with variables without `_FillValue` (e.g. SFINCS output) no longer fails
 
 ### Removed
 - CSV vulnerability files

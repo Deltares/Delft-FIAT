@@ -22,6 +22,11 @@ class HazardSettings(BaseModel):
         description="Spatial reference system of the file.",
     )
 
+    nodata: float | None = Field(
+        default=None,
+        description="Nodata value for netCDF layers that have no '_FillValue'.",
+    )
+
 
 class HazardVariable(Variable):
     """Settings for a variable (band) of the hazard dataset."""

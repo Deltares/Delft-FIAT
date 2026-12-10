@@ -11,6 +11,11 @@ from fiat.driver import fgb
 
 DATA_DIR = Path(__file__).parent
 
+# Rotation (counter clockwise) of the rotated test data, around the centre of the
+# (0, 10) test domain
+ROTATION_DEG = 15.0
+ROTATION_CENTER = 5.0
+
 # Exposure attribute columns and their FlatGeobuf ColumnType codes.
 fields = {
     "object_id": fgb.CT_INT,
@@ -42,17 +47,26 @@ def _polygon_wkt_to_arrays(wkt: str):
     return xy, ends
 
 
+def rotate_xy(x, y) -> tuple[np.ndarray, np.ndarray]:
+    """Rotate coordinates around the centre of the test domain."""
+    cos, sin = np.cos(np.radians(ROTATION_DEG)), np.sin(np.radians(ROTATION_DEG))
+    x, y = np.asarray(x) - ROTATION_CENTER, np.asarray(y) - ROTATION_CENTER
+    return ROTATION_CENTER + cos * x - sin * y, ROTATION_CENTER + sin * x + cos * y
+
+
 def fgb_writer(
     path: Path,
     name: str,
     geoms,
     epsg: int | None = None,
     types: tuple[str, ...] = ("damage",),
+    rotate: bool = False,
 ):
     """Write a set of polygon WKTs to a FlatGeobuf file.
 
     Every impact type gets its own curve and maximum value column; the maximum
-    value of the n-th impact type is ``10**-n`` times that of the first.
+    value of the n-th impact type is ``10**-n`` times that of the first. With
+    ``rotate`` the geometries are rotated like the rotated grids.
     """
     # Parse the crs
     crs_wkt, crs_org, crs_code = "", "", 0
@@ -78,6 +92,8 @@ def fgb_writer(
     for idx, wkt in enumerate(geoms):
         dmc = "struct_1" if (idx + 1) % 2 != 0 else "struct_2"
         xy, ends = _polygon_wkt_to_arrays(wkt)
+        if rotate:
+            xy = np.stack(rotate_xy(xy[::2], xy[1::2]), axis=1).ravel().tolist()
         values = [idx + 1, f"fp_{idx + 1}", 0.0]
         for n, _ in enumerate(types):
             values += [dmc, (idx + 1) * 1000.0 / 10**n]
@@ -127,23 +143,23 @@ def netcdf_spatial_dimensions(
     lats: np.ndarray,
     lons: np.ndarray,
     crs: CRS | str | None = None,
+    rotate: bool = False,
 ) -> None:
-    """Create the spatial dimensions."""
-    # Create the spatial dimensions
-    ds.createDimension(dimname="lat", size=len(lats))
-    ds.createDimension(dimname="lon", size=len(lons))
-    ydim = ds.createVariable(
-        varname="lat",
-        datatype="f4",
-        dimensions=("lat",),
-    )
-    ydim[:] = np.sort(lats)[::-1]
-    xdim = ds.createVariable(
-        varname="lon",
-        datatype="f4",
-        dimensions=("lon",),
-    )
-    xdim[:] = np.sort(lons)
+    """Create the spatial dimensions.
+
+    With ``rotate`` the grid is rotated (see ``rotate_xy``): the dimensions are
+    ``y`` and ``x`` with the 2D cell centre coordinates ``yc`` and ``xc``.
+    """
+    ydim_name, xdim_name = ("y", "x") if rotate else ("lat", "lon")
+    ds.createDimension(ydim_name, len(lats))
+    ds.createDimension(xdim_name, len(lons))
+    lats, lons = np.sort(lats)[::-1], np.sort(lons)
+    if rotate:
+        for name, vals in zip(("xc", "yc"), rotate_xy(*np.meshgrid(lons, lats))):
+            ds.createVariable(name, "f8", ("y", "x"))[:] = vals
+    else:
+        ds.createVariable("lat", "f4", ("lat",))[:] = lats
+        ds.createVariable("lon", "f4", ("lon",))[:] = lons
 
     if crs is None:
         return ds
@@ -153,7 +169,7 @@ def netcdf_spatial_dimensions(
         crs = CRS.from_user_input(crs)
 
     reference = ds.createVariable("spatial_ref", datatype="i4")
-    reference.setncatts({"x_dim": "lon", "y_dim": "lat"})
+    reference.setncatts({"x_dim": xdim_name, "y_dim": ydim_name})
     reference.setncatts(
         {
             "crs_wkt": crs.to_wkt(),
@@ -169,12 +185,15 @@ def netcdf_spatial_variable(
     fill_value: float | int = -9999,
 ) -> nc4.Variable:
     """Simply create a spatial netcdf variable in a dataset."""
+    rotated = "xc" in ds.variables
     data = ds.createVariable(
         varname=name,
         datatype=dtype,
-        dimensions=("lat", "lon"),
+        dimensions=("y", "x") if rotated else ("lat", "lon"),
         fill_value=fill_value,
     )
+    if rotated:
+        data.setncattr("coordinates", "xc yc")
 
     # Check if there is a spatial reference present
     if "spatial_ref" in ds.variables:

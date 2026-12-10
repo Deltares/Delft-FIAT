@@ -14,3 +14,9 @@ def footprint_xy() -> np.ndarray:
 def footprint_ends() -> np.ndarray:
     ends = np.array([5], dtype=np.uint32)
     return ends
+
+
+@pytest.fixture(scope="session")
+def footprint_gtf() -> tuple:
+    # The geotransform of the grid window the footprint is on
+    return (0.0, 1.0, 0.0, 0.0, 0.0, -1.0)

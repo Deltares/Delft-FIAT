@@ -178,10 +178,7 @@ def cell_mask(
     double[::1] xy,
     const unsigned int[::1] ends,
     int is_areal,
-    double plx,
-    double ply,
-    double dx,
-    double dy,
+    tuple gtf,
     Py_ssize_t px_w,
     Py_ssize_t px_h,
 ):
@@ -196,10 +193,14 @@ def cell_mask(
         ``ends[r - 1] (or 0):ends[r]``. Must contain at least one entry.
     is_areal : int
         1 for polygonal geometries (enables the inside test), 0 otherwise.
-    plx, ply : double
-        World coordinates of the upper-left cell corner of the window.
-    dx, dy : double
-        Cell width and height (``dy`` is typically negative).
+    gtf : tuple[float, ...]
+        The geotransform of the window ``(x0, a, b, y0, d, e)``, i.e. the world
+        coordinates of the upper-left corner of the window, the cell steps along
+        the columns (``a``, ``d``) and along the rows (``b``, ``e``). Without
+        rotation (``b == d == 0``) the cells are tested as axis-aligned
+        rectangles in world space. Otherwise the geometry is first mapped into the
+        pixel space of the window, where the cells are unit squares (affine maps
+        preserve intersection).
     px_w, px_h : Py_ssize_t
         Window size in cells.
 
@@ -215,10 +216,34 @@ def cell_mask(
     cdef Py_ssize_t n_rings = ends.shape[0]
     cdef Py_ssize_t i, j, r, k, start, end
     cdef double x0, y0, x1, y1, xmin, ymin, xmax, ymax, cx, cy
+    cdef double plx = gtf[0]
+    cdef double dx = gtf[1]
+    cdef double xrot = gtf[2]
+    cdef double ply = gtf[3]
+    cdef double yrot = gtf[4]
+    cdef double dy = gtf[5]
+    cdef double det, rx, ry
+    cdef Py_ssize_t n_pts
     cdef int hit
+    cdef double[::1] pts = xy
 
     if n_rings < 1:
         return mask
+
+    if xrot != 0.0 or yrot != 0.0:
+        # Map the geometry into the pixel space of the window
+        det = dx * dy - xrot * yrot
+        n_pts = xy.shape[0] // 2
+        pts = np.empty(2 * n_pts, dtype=np.float64)
+        for k in range(n_pts):
+            rx = xy[2 * k] - plx
+            ry = xy[2 * k + 1] - ply
+            pts[2 * k] = (dy * rx - xrot * ry) / det
+            pts[2 * k + 1] = (dx * ry - yrot * rx) / det
+        plx = 0.0
+        ply = 0.0
+        dx = 1.0
+        dy = 1.0
 
     with nogil:
         for j in range(px_h):
@@ -246,8 +271,8 @@ def cell_mask(
                     end = ends[r]
                     for k in range(start, end - 1):
                         if _seg_intersects_rect(
-                            xy[2 * k], xy[2 * k + 1],
-                            xy[2 * (k + 1)], xy[2 * (k + 1) + 1],
+                            pts[2 * k], pts[2 * k + 1],
+                            pts[2 * (k + 1)], pts[2 * (k + 1) + 1],
                             xmin, ymin, xmax, ymax,
                         ):
                             hit = 1
@@ -258,7 +283,7 @@ def cell_mask(
                 if not hit and is_areal:
                     cx = (xmin + xmax) * 0.5
                     cy = (ymin + ymax) * 0.5
-                    if _point_in_rings(cx, cy, xy, ends, n_rings):
+                    if _point_in_rings(cx, cy, pts, ends, n_rings):
                         hit = 1
 
                 if hit:

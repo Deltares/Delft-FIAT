@@ -78,6 +78,10 @@ struct TiffInfo {
     double pixel_scale[3] = {0, 0, 0};  // tag 33550: (sx, sy, sz)
     uint8_t has_tiepoint = 0;
     double tiepoint[6] = {0, 0, 0, 0, 0, 0};  // tag 33922: (i,j,k, x,y,z)
+    // tag 34264 (ModelTransformationTag), reduced to the affine terms
+    // (x0, a, b, y0, d, e) with x = x0 + a*col + b*row, y = y0 + d*col + e*row.
+    uint8_t has_transform = 0;
+    double transform[6] = {0, 0, 0, 0, 0, 0};
 
     int model_type = 0;  // GTModelTypeGeoKey 1024: 1=projected, 2=geographic
     int raster_type =
@@ -114,6 +118,10 @@ struct CogSpec {
     double pixel_scale[3] = {0, 0, 0};
     uint8_t has_tiepoint = 0;
     double tiepoint[6] = {0, 0, 0, 0, 0, 0};
+    // When set, written as ModelTransformationTag (34264) instead of the pixel
+    // scale + tiepoint pair. Terms: (x0, a, b, y0, d, e).
+    uint8_t has_transform = 0;
+    double transform[6] = {0, 0, 0, 0, 0, 0};
 
     int model_type = 1;   // 1=projected, 2=geographic
     int raster_type = 1;  // PixelIsArea

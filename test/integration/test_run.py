@@ -31,6 +31,11 @@ MODEL_SETTINGS = [
     "grid_uniform",
     "grid_uniform_risk",
     "grid_unequal",
+    # The same data, rotated: see generate.py
+    "geom_event_rotated",
+    "geom_risk_rotated",
+    "grid_event_rotated",
+    "grid_risk_rotated",
 ]
 
 
@@ -119,6 +124,10 @@ SPOT_CHECKS = {
     "grid_uniform_risk": ("output.tif", "exposure2_5", (0, 1), 3100 * 0.96 * 0.63),
 }
 
+# The rotated data gives the same results as the original data
+for _name in ("geom_event", "geom_risk", "grid_event", "grid_risk"):
+    SPOT_CHECKS[f"{_name}_rotated"] = SPOT_CHECKS[_name]
+
 
 def spot_value(output_dir: Path, file: str, name: str, location) -> float:
     path = Path(output_dir, file)
@@ -138,6 +147,17 @@ def spot_value(output_dir: Path, file: str, name: str, location) -> float:
         reader.close()
 
 
+def run_model(settings: GeomSettings | GridSettings, output_dir: Path) -> None:
+    settings.update(output_dir=output_dir)
+    model = (
+        GeomModel(settings)
+        if isinstance(settings, GeomSettings)
+        else GridModel(settings)
+    )
+    model.run()
+    model.close()
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("settings_name", MODEL_SETTINGS)
 def test_model_run(
@@ -148,13 +168,7 @@ def test_model_run(
     # Get the settings
     settings = model_settings(f"{settings_name}.toml")
     output_dir = tmp_path / settings_name
-    settings.update(output_dir=output_dir)
-    if isinstance(settings, GeomSettings):
-        model = GeomModel(settings)
-    else:
-        model = GridModel(settings)
-    model.run()
-    model.close()
+    run_model(settings, output_dir)
 
     # Assert the output was written
     if isinstance(settings.output, list):
@@ -181,3 +195,48 @@ def test_run_missing_variable(
     # Assert the error when building the model
     with pytest.raises(FIATDataError, match="nope"):
         GridModel(settings)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("settings_name", "column"),
+    [("geom_event", "damage_structure_1"), ("geom_risk", "ead")],
+)
+def test_model_run_rotated_geom(
+    tmp_path: Path,
+    model_settings: Callable[[str], GeomSettings],
+    settings_name: str,
+    column: str,
+):
+    # Run the model on the original and on the rotated hazard and exposure data
+    run_model(model_settings(f"{settings_name}.toml"), tmp_path / "original")
+    run_model(model_settings(f"{settings_name}_rotated.toml"), tmp_path / "rotated")
+
+    # Assert that the results per object are equal
+    for object_id in range(1, 5):
+        expected = spot_value(tmp_path / "original", "spatial.fgb", column, object_id)
+        value = spot_value(tmp_path / "rotated", "spatial.fgb", column, object_id)
+        assert value == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("settings_name", ["grid_event", "grid_risk"])
+def test_model_run_rotated_grid(
+    tmp_path: Path,
+    model_settings: Callable[[str], GridSettings],
+    settings_name: str,
+):
+    # Run the model on the original and on the rotated hazard and exposure data
+    run_model(model_settings(f"{settings_name}.toml"), tmp_path / "original")
+    run_model(model_settings(f"{settings_name}_rotated.toml"), tmp_path / "rotated")
+
+    # Assert that the output is a rotated grid with equal values
+    original = open_grid(tmp_path / "original" / "output.tif")
+    rotated = open_grid(tmp_path / "rotated" / "output.tif")
+    assert rotated.profile.is_rotated
+    assert not original.profile.is_rotated
+    assert rotated.names == original.names
+    for idx in range(original.size):
+        np.testing.assert_allclose(rotated[idx].load(), original[idx].load(), rtol=1e-6)
+    original.close()
+    rotated.close()

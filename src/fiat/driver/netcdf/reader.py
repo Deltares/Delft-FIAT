@@ -7,11 +7,14 @@ import netCDF4 as nc4
 import numpy as np
 
 from fiat.driver.raster import GridProfile
+from fiat.error import FIATDataError
 
 __all__ = ["ConstantVariable", "NetcdfReader", "NetcdfVariable"]
 
 YDIMS = ["y", "lat", "latitude"]
 XDIMS = ["x", "lon", "long", "longitude"]
+YC = "yc"
+XC = "xc"
 
 
 def check_state(m):
@@ -55,23 +58,33 @@ class NetcdfVariable:
     def _cleanup(self, weak_ref):
         self._obj = None
 
-    def _discover_attributes(self):
+    def _discover_attributes(
+        self,
+        spatial_dims: tuple[str, str] | None = None,
+        nodata: float | None = None,
+    ):
         # The dimensions
         self._dims = self._obj.dimensions
-        # The nodata variable
-        self._nodata = self._obj.__dict__.get("_FillValue")
-        if self._nodata is None:
-            raise AttributeError(f"'{self.name}' has no nodata value defined")
         # Spatial flag
-        yflag = not set(YDIMS).isdisjoint(self._obj.dimensions)
-        xflag = not set(XDIMS).isdisjoint(self._obj.dimensions)
+        if spatial_dims is None:
+            yflag = not set(YDIMS).isdisjoint(self._obj.dimensions)
+            xflag = not set(XDIMS).isdisjoint(self._obj.dimensions)
+        else:
+            yflag = spatial_dims[0] in self._obj.dimensions
+            xflag = spatial_dims[1] in self._obj.dimensions
         self._spatial = yflag and xflag
+        # The nodata value: the file wins, the fallback only applies to spatial layers
+        self._nodata = self._obj.__dict__.get("_FillValue")
+        if self._nodata is None and self._spatial:
+            self._nodata = nodata
 
     @classmethod
     def _create(
         cls,
         var: nc4.Variable,
         ref: nc4.Dataset,
+        spatial_dims: tuple[str, str] | None = None,
+        nodata: float | None = None,
     ):
         obj = NetcdfVariable.__new__(cls)
         obj._obj_ref = weakref.ref(ref, obj._cleanup)
@@ -79,7 +92,7 @@ class NetcdfVariable:
         obj._nodata = None
         obj._data = None
 
-        obj._discover_attributes()
+        obj._discover_attributes(spatial_dims, nodata)
 
         return obj
 
@@ -286,6 +299,9 @@ class NetcdfReader:
         By default None.
     mask : bool, optional
         Kept for API compatibility (netCDF4 auto-masking is disabled).
+    nodata : float, optional
+        The nodata value for spatial variables that have no ``_FillValue`` in the
+        file. Variables that do have one keep it. By default None (no nodata).
     """
 
     def __init__(
@@ -293,6 +309,7 @@ class NetcdfReader:
         file: Path | str,
         crs: str | None = None,
         mask: bool = True,
+        nodata: float | None = None,
     ):
         # State and pathing
         self._closed = False
@@ -310,18 +327,21 @@ class NetcdfReader:
         # Attributes
         self._crs: str | None = crs
         self._mask: bool = mask
+        self._nodata: float | None = nodata
         self._variables: list[NetcdfVariable] = []
         self.dims: dict[str, nc4.Variable] = {}
         self.profile: GridProfile | None = None
         self.reference: nc4.Variable | None = None
         self.xdim: nc4.Variable | None = None
         self.ydim: nc4.Variable | None = None
+        self.spatial_dims: tuple[str, str] | None = None
         self.variables: dict[str, NetcdfVariable] = {}
 
         # Close the dataset when the discovery or validation fails
         try:
-            self._discover_variables()
+            self._discover_reference()
             self._discover_spatial_dims()
+            self._discover_variables()
             self._discover_dims()
         except BaseException:
             self.close()
@@ -347,7 +367,8 @@ class NetcdfReader:
         constants = [
             item for item in self._variables if isinstance(item, ConstantVariable)
         ]
-        return self.__class__, (self.path, self._crs, self._mask), constants
+        args = (self.path, self._crs, self._mask, self._nodata)
+        return self.__class__, args, constants
 
     def __setstate__(self, constants: list["ConstantVariable"]):
         for item in constants:
@@ -375,24 +396,58 @@ class NetcdfReader:
     def _resolve_crs_wkt(self) -> str | None:
         """Resolve the CRS as a WKT (or pyproj user-input) string."""
         if self.reference is not None:
-            try:
-                return self.reference.getncattr("crs_wkt")
-            except AttributeError:
-                return None
+            attrs = self.reference.__dict__
+            for key in ("crs_wkt", "spatial_ref", "epsg_code"):
+                if attrs.get(key):
+                    return str(attrs[key])
+            # Plain EPSG number (e.g. SFINCS output)
+            if attrs.get("epsg"):
+                return f"EPSG:{int(attrs['epsg'])}"
+            return None
         return self._crs
 
     def _discover_dims(self) -> None:
         """Discover non spatial dimensions."""
-        spatial_dims = [
-            item.name for item in [self.ydim, self.xdim] if item is not None
-        ]
         for dim in self.src.dimensions:
-            if dim in spatial_dims:
+            # Dimensions without a coordinate variable (e.g. corner ones) are skipped
+            if dim in (self.spatial_dims or ()) or dim not in self.src.variables:
                 continue
             self.dims[dim] = self.src.variables[dim]
 
     def _discover_spatial_dims(self) -> None:
         """Discover the spatial dimensions of the dataset and build the profile."""
+        # 2D cell centre coordinates (e.g. a rotated grid) win over 1D axes
+        yc = next(
+            (
+                self.src.variables[item]
+                for item in (YC, *YDIMS)
+                if item in self.src.variables and self.src.variables[item].ndim == 2
+            ),
+            None,
+        )
+        xc = next(
+            (
+                self.src.variables[item]
+                for item in (XC, *XDIMS)
+                if item in self.src.variables and self.src.variables[item].ndim == 2
+            ),
+            None,
+        )
+        if yc is not None and xc is not None and yc.ndim == 2 and xc.ndim == 2:
+            if yc.dimensions != xc.dimensions:
+                raise FIATDataError(
+                    f"Coordinates '{yc.name}' and '{xc.name}' should have the same \
+dimensions"
+                )
+            self.ydim, self.xdim = yc, xc
+            self.spatial_dims = tuple(yc.dimensions)
+            self.profile = GridProfile.from_coords_2d(
+                xc=xc[:],
+                yc=yc[:],
+                crs_wkt=self._resolve_crs_wkt(),
+            )
+            return
+
         try:
             yvar = next(item for item in YDIMS if item in self.src.dimensions)
             xvar = next(item for item in XDIMS if item in self.src.dimensions)
@@ -402,6 +457,7 @@ class NetcdfReader:
         # Set data and metadata
         self.ydim = self.src.variables[yvar]
         self.xdim = self.src.variables[xvar]
+        self.spatial_dims = (yvar, xvar)
         self.profile = GridProfile(
             xvals=self.xdim[:],
             yvals=self.ydim[:],
@@ -410,13 +466,22 @@ class NetcdfReader:
 
     def _discover_variables(self) -> None:
         """Discover the dataset data variables."""
-        self._discover_reference()
         crs_var = self.reference.name if self.reference is not None else None
+        # The (2D) coordinates of data variables are not data themselves
+        coords = {self.ydim.name, self.xdim.name} if self.ydim is not None else set()
+        for var in self.src.variables.values():
+            coords.update(str(var.__dict__.get("coordinates", "")).split())
         for var_name, var in self.src.variables.items():
-            if var_name in self.src.dimensions or var_name == crs_var:
+            if (
+                var_name in self.src.dimensions
+                or var_name == crs_var
+                or var_name in coords
+            ):
                 continue
             if var_name not in self.variables:
-                self.variables[var_name] = NetcdfVariable._create(var, self.src)
+                self.variables[var_name] = NetcdfVariable._create(
+                    var, self.src, self.spatial_dims, self._nodata
+                )
         self._variables = list(self.variables.values())
 
     # Properties
@@ -471,7 +536,7 @@ class NetcdfReader:
                 name=name,
                 value=value,
                 shape=self.profile.shape,
-                dims=(self.ydim.name, self.xdim.name),
+                dims=self.spatial_dims,
             )
         )
 

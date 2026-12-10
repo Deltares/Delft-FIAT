@@ -1,6 +1,44 @@
 """Util of GIS module."""
 
-from math import floor
+from math import floor, hypot
+
+from fiat.util import AFFINE_RTOL, is_rotated
+
+
+def equal_transform(
+    gtf1: tuple[float, ...],
+    gtf2: tuple[float, ...],
+    shape: tuple[int, int],
+    rtol: float = AFFINE_RTOL,
+) -> bool:
+    """Compare two geotransforms (incl. rotation) relative to the cell size.
+
+    The transforms are equal when the corners of a grid of the given shape
+    deviate less than a fraction (``rtol``) of the cell size.
+
+    Parameters
+    ----------
+    gtf1, gtf2 : tuple[float, ...]
+        The geotransforms to compare.
+    shape : tuple[int, int]
+        The shape of the grid as ``(ny, nx)``.
+    rtol : float, optional
+        The maximum deviation relative to the cell size.
+
+    Returns
+    -------
+    bool
+        True when the transforms are equal.
+    """
+    cell = min(hypot(gtf1[1], gtf1[4]), hypot(gtf1[2], gtf1[5]))
+    ny, nx = shape
+    for col, row in ((0, 0), (nx, 0), (0, ny), (nx, ny)):
+        for k in (0, 3):
+            v1 = gtf1[k] + gtf1[k + 1] * col + gtf1[k + 2] * row
+            v2 = gtf2[k] + gtf2[k + 1] * col + gtf2[k + 2] * row
+            if abs(v1 - v2) > rtol * cell:
+                return False
+    return True
 
 
 def world2pixel(
@@ -25,8 +63,8 @@ def world2pixel(
 
     Returns
     -------
-    tuple[int]
-        Row and column indices.
+    tuple[int, int]
+        Column and row indices. The grid may be rotated.
 
     Examples
     --------
@@ -43,9 +81,15 @@ def world2pixel(
     ulY = gtf[3]
     xDist = gtf[1]
     yDist = gtf[5]
-    coorX = floor((x - ulX) / xDist)
-    coorY = floor((y - ulY) / yDist)
-    return (coorX, coorY)
+    if not is_rotated(gtf):
+        return (floor((x - ulX) / xDist), floor((y - ulY) / yDist))
+    # Rotated: invert the 2x2 matrix of the affine transform
+    det = xDist * yDist - gtf[2] * gtf[4]
+    dx = x - ulX
+    dy = y - ulY
+    col = (yDist * dx - gtf[2] * dy) / det
+    row = (xDist * dy - gtf[4] * dx) / det
+    return (floor(col), floor(row))
 
 
 def pixel2world(
@@ -72,6 +116,7 @@ def pixel2world(
     -------
     tuple[float]
         Return the x, y coordinates of the upper left corner of the cell.
+        The grid may be rotated.
 
     Examples
     --------
@@ -88,9 +133,7 @@ def pixel2world(
     ulY = gtf[3]
     xDist = gtf[1]
     yDist = gtf[5]
-    coorX = ulX + (x * xDist)
-    coorY = ulY + (y * yDist)
-    return (coorX, coorY)
+    return (ulX + (x * xDist) + (y * gtf[2]), ulY + (x * gtf[4]) + (y * yDist))
 
 
 def subtransform_from_pixel(
@@ -105,16 +148,15 @@ def subtransform_from_pixel(
     gtf : tuple[float, ...]
         The total geotransform.
     ul : tuple[int, int]
-        The upper left corner in indices.
+        One corner of the window in indices (column, row).
     br : tuple[int, int]
-        The bottom right corner in indices.
+        The opposite corner of the window in indices (column, row).
+        The corners may be given in any order.
 
     Returns
     -------
     tuple[float, ...]
         The sub geotransform.
     """
-    x, y = pixel2world(gtf, ul[0], ul[1])
-    if gtf[5] > 0:
-        _, y = pixel2world(gtf, br[0], br[1])
+    x, y = pixel2world(gtf, min(ul[0], br[0]), min(ul[1], br[1]))
     return (x, gtf[1], gtf[2], y, gtf[4], gtf[5])
