@@ -47,6 +47,7 @@ def feature_worker(
     transform: tuple[float, ...],
     fn_hazard: Callable,
     fn_impact: Callable,
+    shape: tuple[int, int] | None = None,
 ) -> None:
     """Calculate the impact per feature.
 
@@ -71,6 +72,9 @@ hazard band indices).
         The hazard function.
     fn_impact : Callable
         The impact function.
+    shape : tuple[int, int], optional
+        The shape of the loaded hazard chunk as (width, height). Defaults to the
+        shape of the full hazard grid.
 
     Returns
     -------
@@ -84,7 +88,7 @@ hazard band indices).
     mask, window = AREA_METHODS[exposure_meta.area_method](
         geom=ft.geometry,
         gtf=transform,
-        shape=hazard.profile.shape_xy,
+        shape=hazard.profile.shape_xy if shape is None else shape,
     )
 
     # Loop through the hazard band combo's
@@ -172,12 +176,22 @@ of the [GeomModel](/api/GeomModel.qmd) object.
 
     # Get the indices from the array to load
     bbox = exposure.chunk_bounds(*chunk)
-    ul = world2pixel(hazard.profile.transform, bbox[0], bbox[3])
-    br = world2pixel(hazard.profile.transform, bbox[2], bbox[1])
+    # The window spans the bbox corners in pixel space (they are not the upper left
+    # and bottom right corners of a rotated grid) and stays within the grid
+    gtf = hazard.profile.transform
+    nx, ny = hazard.profile.shape_xy
+    corners = np.clip(
+        [world2pixel(gtf, x, y) for x in bbox[0::2] for y in bbox[1::2]],
+        0,
+        (nx - 1, ny - 1),
+    )
+    ul = corners.min(axis=0).tolist()
+    br = corners.max(axis=0).tolist()
 
     # Load the data
     hazard.load(slice(ul[1], br[1] + 1), slice(ul[0], br[0] + 1))
-    transform = subtransform_from_pixel(hazard.profile.transform, ul, br)
+    transform = subtransform_from_pixel(gtf, ul, br)
+    shape = (br[0] - ul[0] + 1, br[1] - ul[1] + 1)
 
     # Setup the buffered FlatGeobuf writer (shared body file + finalize by parent)
     profile = exposure.profile
@@ -209,6 +223,7 @@ of the [GeomModel](/api/GeomModel.qmd) object.
             transform=transform,
             fn_hazard=fn_hazard,
             fn_impact=fn_impact,
+            shape=shape,
         )
 
         # Write the feature (existing attributes + new impact values)

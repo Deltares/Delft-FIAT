@@ -118,6 +118,11 @@ class ExposureGridSettings(BaseModel):
         description="Spatial reference system of the file.",
     )
 
+    nodata: float | None = Field(
+        default=None,
+        description="Nodata value for netCDF layers that have no '_FillValue'.",
+    )
+
 
 class ExposureGridVariable(Variable):
     """Settings for a variable (layer) of the exposure grid dataset."""

@@ -50,6 +50,7 @@ class NetcdfWriter:
         self.reference: nc4.Variable | None = None
         self.xdim: nc4.Variable | None = None
         self.ydim: nc4.Variable | None = None
+        self.spatial_dims: tuple[str, str] | None = None
         self.variables: dict[str, NetcdfVariable] = {}
 
     def __del__(self): ...
@@ -161,9 +162,53 @@ class NetcdfWriter:
             dimensions=("lon",),
         )
         self.xdim[:] = lons
+        self.spatial_dims = ("lat", "lon")
         self.profile = GridProfile(
             xvals=self.xdim[:],
             yvals=self.ydim[:],
+            crs_wkt=self._crs,
+        )
+
+    @check_state
+    def create_rotated_dims(
+        self,
+        transform: tuple[float, ...],
+        shape: tuple[int, int],
+    ) -> None:
+        """Create the spatial dimensions of a rotated (affine) grid.
+
+        The grid is stored with the index dimensions ``y`` and ``x`` and the 2D
+        cell-centre coordinates ``yc`` and ``xc``.
+
+        Parameters
+        ----------
+        transform : tuple[float, ...]
+            The geotransform ``(x0, a, b, y0, d, e)``.
+        shape : tuple[int, int]
+            The shape of the grid as ``(ny, nx)``.
+        """
+        ny, nx = shape
+        x0, a, b, y0, d, e = transform
+        self.src.createDimension(dimname="y", size=ny)
+        self.src.createDimension(dimname="x", size=nx)
+        cols = np.arange(nx) + 0.5
+        rows = (np.arange(ny) + 0.5)[:, np.newaxis]
+        self.ydim = self.src.createVariable(
+            varname="yc",
+            datatype="f8",
+            dimensions=("y", "x"),
+        )
+        self.ydim[:] = y0 + d * cols + e * rows
+        self.xdim = self.src.createVariable(
+            varname="xc",
+            datatype="f8",
+            dimensions=("y", "x"),
+        )
+        self.xdim[:] = x0 + a * cols + b * rows
+        self.spatial_dims = ("y", "x")
+        self.profile = GridProfile.from_transform(
+            transform,
+            (ny, nx),
             crs_wkt=self._crs,
         )
 
@@ -191,12 +236,14 @@ class NetcdfWriter:
         data = self.src.createVariable(
             varname=var,
             datatype=dtype,
-            dimensions=(self.ydim.name, self.xdim.name),
+            dimensions=self.spatial_dims,
             fill_value=nodata,
             compression=self._compression,
             complevel=self._complevel,
         )
         data.setncattr("grid_mapping", self.reference.name)
+        if self.ydim.ndim == 2:
+            data.setncattr("coordinates", f"{self.xdim.name} {self.ydim.name}")
         dv = NetcdfVariable._create(var=data, ref=self.src)
         self.variables[var] = dv
         self._variables.append(dv)
@@ -250,7 +297,9 @@ class NetcdfWriter:
             The coordinate reference system (CRS) to set.
         """
         self.reference = self.src.createVariable("spatial_ref", datatype="i4")
-        self.reference.setncatts({"x_dim": self.xdim.name, "y_dim": self.ydim.name})
+        self.reference.setncatts(
+            {"x_dim": self.spatial_dims[1], "y_dim": self.spatial_dims[0]}
+        )
         self.reference.setncatts(
             {
                 "crs_wkt": crs.to_wkt(),

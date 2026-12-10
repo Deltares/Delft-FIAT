@@ -37,6 +37,8 @@ cdef extern from "tiff_c.h" namespace "fiatgtiff":
         double pixel_scale[3]
         uint8_t has_tiepoint
         double tiepoint[6]
+        uint8_t has_transform
+        double transform[6]
         int model_type
         int raster_type
         int epsg
@@ -61,6 +63,8 @@ cdef extern from "tiff_c.h" namespace "fiatgtiff":
         double pixel_scale[3]
         uint8_t has_tiepoint
         double tiepoint[6]
+        uint8_t has_transform
+        double transform[6]
         int model_type
         int raster_type
         int epsg

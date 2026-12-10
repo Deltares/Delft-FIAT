@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import numpy as np
-
 from .reader import GeotiffBand, GeotiffReader
 from .writer import GeotiffWriter, TileSink
 
@@ -61,15 +59,9 @@ def create_geotiff_handle(
         overview_complevel=overview_complevel,
     )
 
-    # Derive the cell-centre coordinates from the template geotransform.
-    gtf = ds_like.profile.transform
-    ny, nx = ds_like.profile.shape
-    lons = gtf[0] + gtf[1] * (np.arange(nx) + 0.5)
-    lats = gtf[3] + gtf[5] * (np.arange(ny) + 0.5)
-
     if tile is not None:
         ds.set_block_size(tile_width=tile[1], tile_height=tile[0])
-    ds.create_spatial_dims(lats=lats, lons=lons)
+    ds.set_transform(transform=ds_like.profile.transform, shape=ds_like.profile.shape)
     ds.set_spatial_ref(crs if crs is not None else ds_like.profile.crs)
     for var in variables:
         ds.create_spatial_variable(var=var)

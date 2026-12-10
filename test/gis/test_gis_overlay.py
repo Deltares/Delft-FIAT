@@ -4,7 +4,7 @@ from typing import Callable
 import netCDF4 as nc4
 import numpy as np
 
-from fiat.driver import NetcdfReader
+from fiat.driver import NetcdfReader, fgb
 from fiat.gis.overlay import (
     area_mask,
     centroid_mask,
@@ -71,6 +71,57 @@ def test_area_mask_polygon_complex(
     assert m[1, 2] == 0
     assert isinstance(w, tuple)
     assert w == (slice(4, 8), slice(4, 7))
+
+
+def test_area_mask_rotated(
+    feature_polygon,
+    hazard_event_data: NetcdfReader,
+    hazard_event_rotated_data: NetcdfReader,
+    rotate_xy: Callable,
+):
+    # Rotate the geometry with the grid
+    xy = np.reshape(feature_polygon.geometry.xy, (-1, 2)).T
+    xy = np.stack(rotate_xy(*xy), axis=1).ravel()
+    geom = fgb.make_geometry(fgb.GT_POLYGON, xy, ends=[5])
+
+    # Call the function
+    m, w = area_mask(
+        geom=geom,
+        gtf=hazard_event_rotated_data.profile.transform,
+        shape=hazard_event_rotated_data.profile.shape_xy,
+    )
+    m0, w0 = area_mask(
+        geom=feature_polygon.geometry,
+        gtf=hazard_event_data.profile.transform,
+        shape=hazard_event_data.profile.shape_xy,
+    )
+
+    # Assert the output, the same cells (the window is larger for the rotated one)
+    assert np.sum(m) == np.sum(m0) == 4
+    np.testing.assert_array_equal(
+        np.argwhere(m) + (w[0].start, w[1].start),
+        np.argwhere(m0) + (w0[0].start, w0[1].start),
+    )
+
+
+def test_point_mask_rotated(
+    feature_point,
+    hazard_event_rotated_data: NetcdfReader,
+    rotate_xy: Callable,
+):
+    # Rotate the point with the grid
+    x, y = rotate_xy(*feature_point.geometry.coords[0])
+
+    # Call the function
+    m, w = point_mask(
+        point=(x, y),
+        gtf=hazard_event_rotated_data.profile.transform,
+        shape=hazard_event_rotated_data.profile.shape_xy,
+    )
+
+    # Assert the output, the same cell as without rotation
+    assert m.shape == (1, 1)
+    assert w == (slice(8, 9), slice(1, 2))
 
 
 def test_point_mask(

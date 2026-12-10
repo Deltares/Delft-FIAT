@@ -116,6 +116,10 @@ def open_grid(
     subset : str, optional
         In netCDF files, multiple variables are seen as subsets and can therefore not
         be loaded like normal bands. Specify one if one of those it wanted.
+    **kwargs
+        Extra arguments for the reader. For netCDF, ``nodata`` sets the nodata value
+        of spatial variables that have no ``_FillValue``. It is ignored for GeoTIFF,
+        which carries its own nodata value.
 
     Returns
     -------
@@ -127,5 +131,9 @@ def open_grid(
     if file.suffix.lower() not in GRID_EXTENSIONS:
         raise DriverNotFoundError(gog="Grid", path=file)
 
+    suffix = file.suffix.lower()
+    if suffix != ".nc" or mode == "w":
+        kwargs.pop("nodata", None)
+
     # Return a handle
-    return grid_handles[file.suffix.lower()][mode == "w"](file, crs, **kwargs)
+    return grid_handles[suffix][mode == "w"](file, crs, **kwargs)

@@ -36,8 +36,8 @@ def create_dbase_stucture():
             os.mkdir(Path(p, d))
 
 
-def create_exposure_geoms(epsg=None):
-    """Create basic vector file with 4 geometries."""
+def create_exposure_geoms(epsg=None, rotate: bool = False):
+    """Create basic vector file with 4 geometries, optionally rotated."""
     geoms = (
         "POLYGON ((0.5 9.5, 0.5 8.5, 1.5 8.5, 1.5 9.5, 0.5 9.5))",
         "POLYGON ((4.5 5.5, 4.5 2.5, 6.5 2.5, 6.5 3.5, 5.5 3.5, 5.5 5.5, 4.5 5.5))",
@@ -45,11 +45,13 @@ def create_exposure_geoms(epsg=None):
         "POLYGON ((6.05 7.95, 8.95 7.95, 8.5 6.05, 6.5 6.05, 6.05 7.95))",
     )
     add = "" if epsg is not None else "_no_crs"
+    add += "_rotated" if rotate else ""
     fgb_writer(
         Path(p, "exposure", f"spatial{add}.fgb"),
         f"spatial{add}",
         geoms,
         epsg=epsg,
+        rotate=rotate,
     )
 
 
@@ -96,14 +98,16 @@ def create_exposure_geoms_types():
     )
 
 
-def create_exposure_grid():
-    """Create raster file with exposure data for grid model."""
-    ds = netcdf_handle(fname=Path(p, "exposure", "spatial.nc"))
+def create_exposure_grid(rotate: bool = False):
+    """Create raster file with exposure data for grid model, optionally rotated."""
+    add = "_rotated" if rotate else ""
+    ds = netcdf_handle(fname=Path(p, "exposure", f"spatial{add}.nc"))
     netcdf_spatial_dimensions(
         ds=ds,
         lats=np.arange(9.5, 0.4, -1),
         lons=np.arange(0.5, 9.6, 1),
         crs="EPSG:4326",
+        rotate=rotate,
     )
 
     # Setup variables 1
@@ -210,14 +214,19 @@ def create_exposure_categorized_grid():
     var3 = None
 
 
-def create_hazard_event_map(fname: Path | str, crs: str = None):
-    """Create hazard event map."""
+def create_hazard_event_map(
+    fname: Path | str,
+    crs: str = None,
+    rotate: bool = False,
+):
+    """Create hazard event map, optionally rotated."""
     ds = netcdf_handle(fname=Path(p, fname))
     netcdf_spatial_dimensions(
         ds=ds,
         lats=np.arange(9.5, 0.4, -1),
         lons=np.arange(0.5, 9.6, 1),
         crs=crs,
+        rotate=rotate,
     )
 
     # Create the variables
@@ -276,14 +285,16 @@ def create_hazard_event_map_highres():
     ds = None
 
 
-def create_hazard_risk_map():
-    """Create a hazard map for risk calculations."""
-    ds = netcdf_handle(fname=Path(p, "risk_map.nc"))
+def create_hazard_risk_map(rotate: bool = False):
+    """Create a hazard map for risk calculations, optionally rotated."""
+    add = "_rotated" if rotate else ""
+    ds = netcdf_handle(fname=Path(p, f"risk_map{add}.nc"))
     netcdf_spatial_dimensions(
         ds=ds,
         lats=np.arange(9.5, 0.4, -1),
         lons=np.arange(0.5, 9.6, 1),
         crs="EPSG:4326",
+        rotate=rotate,
     )
 
     # Set return periods values
@@ -522,6 +533,18 @@ def create_settings_geom():
     with open(Path(p, "geom_risk_2g.toml"), "w") as f:
         tomlkit.dump(doc_r2g, f)
 
+    # Setup tomls with rotated hazard and exposure data
+    for name, base in (("geom_event", doc), ("geom_risk", doc_r)):
+        doc_rot = copy.deepcopy(base)
+        doc_rot["output_dir"] = f"output/{name}_rotated"
+        doc_rot["hazard"]["file"] = doc_rot["hazard"]["file"].replace(
+            ".nc", "_rotated.nc"
+        )
+        doc_rot["exposure"][0]["file"] = "exposure/spatial_rotated.fgb"
+
+        with open(Path(p, f"{name}_rotated.toml"), "w") as f:
+            tomlkit.dump(doc_rot, f)
+
 
 def create_settings_grid():
     """Create exposure grid model settings."""
@@ -567,6 +590,18 @@ def create_settings_grid():
 
     with open(Path(p, "grid_risk.toml"), "w") as f:
         tomlkit.dump(doc_r, f)
+
+    # With rotated hazard and exposure data
+    for name, base in (("grid_event", doc), ("grid_risk", doc_r)):
+        doc_rot = copy.deepcopy(base)
+        doc_rot["output_dir"] = f"output/{name}_rotated"
+        doc_rot["hazard"]["file"] = doc_rot["hazard"]["file"].replace(
+            ".nc", "_rotated.nc"
+        )
+        doc_rot["exposure"]["file"] = "exposure/spatial_rotated.nc"
+
+        with open(Path(p, f"{name}_rotated.toml"), "w") as f:
+            tomlkit.dump(doc_rot, f)
 
     # With high resolution data
     doc_u = copy.deepcopy(doc)
@@ -948,15 +983,19 @@ if __name__ == "__main__":
     create_dbase_stucture()
     create_exposure_geoms(epsg=4326)
     create_exposure_geoms(epsg=None)
+    create_exposure_geoms(epsg=4326, rotate=True)
     create_exposure_geoms_5th()
     create_exposure_geoms_outside()
     create_exposure_geoms_types()
     create_exposure_grid()
+    create_exposure_grid(rotate=True)
     create_exposure_categorized_grid()
     create_hazard_event_map(fname="event_map.nc", crs="EPSG:4326")
     create_hazard_event_map(fname="event_map_no_crs.nc", crs=None)
+    create_hazard_event_map(fname="event_map_rotated.nc", crs="EPSG:4326", rotate=True)
     create_hazard_event_map_highres()
     create_hazard_risk_map()
+    create_hazard_risk_map(rotate=True)
     create_hazard_duration_maps()
     create_settings_geom()
     create_settings_grid()

@@ -26,7 +26,7 @@ from fiat.driver.geotiff.bindings cimport (
     inflate_block,
 )
 from fiat.driver.raster cimport GridProfile
-from fiat.util import NODATA_VALUE
+from fiat.util import NODATA_VALUE, is_rotated
 
 # Sort out the pread function when on windows
 if hasattr(os, "pread"):
@@ -410,9 +410,11 @@ cdef class GeotiffWriter:
     cdef int _epsg
     cdef bint _has_pixel_scale
     cdef bint _has_tiepoint
+    cdef bint _has_transform
     cdef int _model_type
     cdef tuple _pixel_scale
     cdef tuple _tiepoint
+    cdef tuple _transform
 
     # Output file / streaming state
     cdef list _band_data
@@ -471,9 +473,11 @@ cdef class GeotiffWriter:
         self._epsg = 0
         self._has_pixel_scale = False
         self._has_tiepoint = False
+        self._has_transform = False
         self._model_type = 1
         self._pixel_scale = (0.0, 0.0, 0.0)
         self._tiepoint = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        self._transform = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
         # Output file / streaming state.
         self._band_data = None
@@ -589,6 +593,9 @@ cdef class GeotiffWriter:
         spec.has_tiepoint = 1 if self._has_tiepoint else 0
         for i in range(6):
             spec.tiepoint[i] = self._tiepoint[i]
+        spec.has_transform = 1 if self._has_transform else 0
+        for i in range(6):
+            spec.transform[i] = self._transform[i]
         spec.model_type = self._model_type
         spec.raster_type = 1
         spec.epsg = self._epsg
@@ -782,6 +789,35 @@ cdef class GeotiffWriter:
         self._has_pixel_scale = True
         self._tiepoint = (0.0, 0.0, 0.0, t[0], t[3], 0.0)
         self._has_tiepoint = True
+
+    def set_transform(self, transform, shape):
+        """Create the spatial grid from an affine geotransform.
+
+        A rotated grid is written with the ModelTransformationTag, a grid that
+        is not rotated with the pixel scale and tiepoint tags.
+
+        Parameters
+        ----------
+        transform : tuple[float, ...]
+            The geotransform ``(x0, a, b, y0, d, e)``.
+        shape : tuple[int, int]
+            The shape of the grid as ``(ny, nx)``.
+        """
+        self.profile = GridProfile.from_transform(transform, shape, self._crs)
+        self._h = int(shape[0])
+        self._w = int(shape[1])
+        t = self.profile.transform
+        if is_rotated(t):
+            self._transform = tuple(t)
+            self._has_transform = True
+            self._has_pixel_scale = False
+            self._has_tiepoint = False
+        else:
+            self._has_transform = False
+            self._pixel_scale = (abs(t[1]), abs(t[5]), 0.0)
+            self._has_pixel_scale = True
+            self._tiepoint = (0.0, 0.0, 0.0, t[0], t[3], 0.0)
+            self._has_tiepoint = True
 
     def create_spatial_variable(self, var, dtype="f4", nodata=NODATA_VALUE):
         """Register an output band."""

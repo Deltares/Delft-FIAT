@@ -7,6 +7,7 @@ import pytest
 from pyproj.crs import CRS
 
 from fiat.driver.netcdf import NetcdfReader, NetcdfWriter
+from fiat.error import FIATDataError
 from fiat.util import get_crs_repr
 
 
@@ -122,6 +123,63 @@ def test_netcdf_get_attr(tmp_path: Path):
     assert ds.get_attr_lazy("title") == "foo"
     # The lazy getter is forgiving
     assert ds.get_attr_lazy("bar") is None
+
+
+def test_netcdf_read_no_fill_value(tmp_path: Path):
+    # Create a dataset with a scalar and a spatial variable without a _FillValue
+    p = Path(tmp_path, "foo.nc")
+    src = nc4.Dataset(filename=p, mode="w")
+    for name in ("lat", "lon"):
+        src.createDimension(dimname=name, size=3)
+        dim = src.createVariable(varname=name, datatype="f4", dimensions=(name,))
+        dim[:] = np.arange(0.5, 3.0, 1.0)
+    src.createVariable(varname="inp", datatype="i4", dimensions=())
+    src.createVariable(varname="data", datatype="f4", dimensions=("lat", "lon"))
+    src.createVariable(
+        varname="filled", datatype="f4", dimensions=("lat", "lon"), fill_value=-1.0
+    )
+    src.close()
+
+    # Without a fallback there is simply no nodata
+    ds = NetcdfReader(p)
+    assert ds.variables["inp"].nodata is None
+    assert ds.variables["data"].nodata is None
+    ds.close()
+
+    # The fallback only applies to spatial variables without a fill value
+    ds = NetcdfReader(p, nodata=-9999.0)
+    assert ds.variables["inp"].nodata is None
+    assert ds.variables["data"].nodata == -9999.0
+    assert ds.variables["filled"].nodata == -1.0
+    assert pickle.loads(pickle.dumps(ds)).variables["data"].nodata == -9999.0
+    ds.close()
+
+
+def test_netcdf_read_2d_xy_float32(tmp_path: Path):
+    # A (SFINCS like) rotated grid: 2D x/y without dims of that name, float32
+    # coordinates far from the origin and the crs only as an EPSG number
+    p = Path(tmp_path, "foo.nc")
+    src = nc4.Dataset(filename=p, mode="w")
+    src.createDimension("n", 4)
+    src.createDimension("m", 5)
+    rows, cols = np.mgrid[0:4, 0:5] + 0.5
+    for name, vals in (
+        ("x", 486000 + 100 * cols - 6 * rows),
+        ("y", 5642000 + 6 * cols + 100 * rows),
+    ):
+        var = src.createVariable(name, "f4", ("n", "m"), fill_value=-99999.0)
+        var[:] = vals
+    crs = src.createVariable("crs", "i4", ())
+    crs.setncattr("epsg", np.int32(32630))
+    zs = src.createVariable("zs", "f4", ("n", "m"), fill_value=-99999.0)
+    zs.setncattr("coordinates", "x y")
+    src.close()
+
+    ds = NetcdfReader(p)
+    assert ds.profile.shape == (4, 5)
+    assert get_crs_repr(ds.profile.crs) == "EPSG:32630"
+    assert ds.names == ["zs"]
+    assert ds.variables["zs"].is_spatial
 
 
 def test_netcdf_variable_attr(exposure_grid_cat_path: Path):
@@ -315,3 +373,60 @@ def test_reader_pickle_keeps_constants(hazard_event_path: Path):
         obj.variables["dur"].load(slice(0, 2), slice(0, 2)),
         np.full((2, 2), 3.0),
     )
+
+
+def test_netcdf_read_rotated(
+    hazard_event_rotated_path: Path,
+    hazard_event_transform_rotated: tuple,
+):
+    # Open the dataset, a grid with 2D coordinates
+    ds = NetcdfReader(hazard_event_rotated_path)
+
+    # Assert the profile and that the coordinates are not data
+    assert ds.profile.is_rotated
+    assert ds.profile.shape == (10, 10)
+    np.testing.assert_allclose(ds.profile.transform, hazard_event_transform_rotated)
+    assert get_crs_repr(ds.profile.crs) == "EPSG:4326"
+    assert ds.names == ["data"]
+    assert ds.variables["data"].is_spatial
+    assert ds.spatial_dims == ("y", "x")
+
+
+def test_netcdf_read_rotated_load(hazard_event_rotated_path: Path):
+    # Load a window, also of a constant layer
+    ds = NetcdfReader(hazard_event_rotated_path)
+    ds.add_constant("dur", 3.0)
+    ds.load(slice(1, 3), slice(2, 5))
+
+    # Assert the shape of the windows
+    assert ds.variables["data"].data.shape == (2, 3)
+    assert ds.variables["dur"].data.shape == (2, 3)
+
+
+def test_netcdf_read_rotated_fail(hazard_event_rotated_path: Path):
+    # Move a cell, so the coordinates are not on a regular grid
+    with nc4.Dataset(hazard_event_rotated_path, "r+") as ds:
+        ds["xc"][5, 5] += 0.2
+
+    # Assert the error
+    with pytest.raises(FIATDataError, match="affine"):
+        NetcdfReader(hazard_event_rotated_path)
+
+
+def test_netcdf_write_rotated(
+    tmp_path: Path,
+    crs_4326: CRS,
+    hazard_event_transform_rotated: tuple,
+):
+    # Write a rotated grid
+    p = Path(tmp_path, "rotated.nc")
+    ds = NetcdfWriter(p)
+    ds.create_rotated_dims(hazard_event_transform_rotated, (10, 10))
+    ds.set_spatial_ref(crs_4326)
+    ds.create_spatial_variable("data")
+    ds.close()
+
+    # Assert that it reads back as the same rotated grid
+    profile = NetcdfReader(p).profile
+    assert profile.is_rotated
+    np.testing.assert_allclose(profile.transform, hazard_event_transform_rotated)

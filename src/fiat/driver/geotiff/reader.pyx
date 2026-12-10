@@ -231,7 +231,14 @@ cdef class GeotiffReader:
         elif self._crs is not None:
             crs_wkt = self._crs
 
-        if info.has_pixel_scale and info.has_tiepoint:
+        if info.has_transform:
+            # A full (possibly rotated) affine transform
+            self.profile = GridProfile.from_transform(
+                tuple([info.transform[i] for i in range(6)]),
+                (self._h, self._w),
+                crs_wkt,
+            )
+        elif info.has_pixel_scale and info.has_tiepoint:
             # Derive the geotransform from the pixel scale + tiepoint, then build
             # the cell-centre coordinate arrays the shared profile expects.
             dx = info.pixel_scale[0]

@@ -17,6 +17,7 @@ Here we provide an overview of all optional/ non essential settings that the use
 | [resalg](#hazard)                             | string      | nearest       |
 | **[hazard.settings]**                         |             |               |
 | [crs](#hazard)                                | string      | -             |
+| [nodata](#hazard)                             | float       | -             |
 | **[[hazard.variables]]**                      |             |               |
 | [name, type, rp, value](#hazard.variables)    |             | -             |
 | **[[exposure]]** (geom)                       |             |               |
@@ -30,6 +31,7 @@ Here we provide an overview of all optional/ non essential settings that the use
 | [resalg](#exposure-grid)                      | string      | nearest       |
 | **[exposure.settings]** (grid)                |             |               |
 | [crs](#exposure-grid)                         | string      | -             |
+| [nodata](#exposure-grid)                      | float       | -             |
 | **[[exposure.variables]]** (grid)             |             |               |
 | [name, type, vulnerability, fn_curve, values, value](#exposure.variables) | | - |
 | **[[vulnerability.variables]]**               |             |               |
@@ -57,6 +59,8 @@ Here we provide an overview of all optional/ non essential settings that the use
 - `resalg`: Method used during resampling/ reprojecting. Default is 'nearest', i.e. nearest neighbour.
 
 - `settings.crs`: Projection of the hazard data if it cannot be inferred from the dataset itself.
+
+- `settings.nodata`: Nodata value for spatial netCDF layers that have no `_FillValue` in the file. Layers that do have one keep it. Ignored for GeoTIFF.
 
 #### Variables
 The variables of the input data (vulnerability datasets, hazard bands and gridded exposure layers) that are used are specified with a `variables` entry per variable; at least one entry is required for each of them. These entries are the **only** source of the attributes of the variables: attributes in the files (e.g. `type`, `rp`, `method`) are not read, and variables of a file without an entry are ignored. Every `name` must exist in its file, unless the entry defines a uniform layer with `value` (hazard and grid exposure only). A `value` entry must name a variable that is not in the file.
@@ -106,3 +110,5 @@ See [vulnerability data](../data/vulnerability.qmd#settings).
 - `resalg`: Method used during resampling/ reprojecting. Default is 'nearest', i.e. nearest neighbour.
 
 - `settings.crs`: Projection of the gridded exposure data if it cannot be inferred from the dataset itself.
+
+- `settings.nodata`: Nodata value for spatial netCDF layers that have no `_FillValue` in the file. Layers that do have one keep it. Ignored for GeoTIFF.
