@@ -6,7 +6,7 @@ from typing import Generator, Sequence
 
 from fiat.driver import ConstantVariable, NetcdfReader, NetcdfVariable
 from fiat.error import FIATDataError
-from fiat.settings.variables import SpatialVariable, Variable
+from fiat.settings.variables import GridVariable, Variable
 from fiat.util import REDUCE, VALUE
 
 GEOM_DEFAULT_CHUNK = 50000
@@ -64,10 +64,34 @@ defined by a value"
         raise
 
 
+def apply_nodata(
+    reader: NetcdfReader,
+    variables: Sequence[GridVariable],
+) -> None:
+    """Set the nodata value of the listed variables.
+
+    The value only applies to variables that have no nodata value in the file.
+    Listed variables that are not in the reader (e.g. missing ones, those are
+    reported by `apply_constants`) and constant layers are ignored.
+
+    Parameters
+    ----------
+    reader : NetcdfReader
+        The reader of the dataset.
+    variables : Sequence[GridVariable]
+        The settings of the variables of the dataset.
+    """
+    for item in variables:
+        var = reader.variables.get(item.name)
+        if item.nodata is None or var is None or isinstance(var, ConstantVariable):
+            continue
+        var.set_nodata(item.nodata)
+
+
 def _set_reduce(
     reader: NetcdfReader,
     var: NetcdfVariable,
-    item: SpatialVariable,
+    item: GridVariable,
 ) -> None:
     """Set the reduction of one variable."""
     if hasattr(var, "set_reduce"):
@@ -81,7 +105,7 @@ def _set_reduce(
 
 def apply_reductions(
     reader: NetcdfReader,
-    variables: Sequence[SpatialVariable],
+    variables: Sequence[GridVariable],
 ) -> None:
     """Set the reduction of the non-spatial dimensions of the listed variables.
 
@@ -94,7 +118,7 @@ def apply_reductions(
     ----------
     reader : NetcdfReader
         The reader of the dataset.
-    variables : Sequence[SpatialVariable]
+    variables : Sequence[GridVariable]
         The settings of the variables of the dataset.
     """
     try:

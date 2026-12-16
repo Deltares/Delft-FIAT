@@ -461,6 +461,26 @@ def test_geotiff_reader_pickle_roundtrip(tmp_path: Path):
     r2.close()
 
 
+def test_geotiff_band_set_nodata_pickle(tmp_path: Path):
+    # A band with a nodata value keeps it, one without takes the fallback
+    p = Path(tmp_path, "nodata.tif")
+    d = np.arange(100, dtype="float32").reshape(10, 10)
+    _write_grid(p, ["a"], d, nodata=None)
+    _write_grid(Path(tmp_path, "filled.tif"), ["a"], d)
+    r = GeotiffReader(str(p))
+    r.variables["a"].set_nodata(-1.0)
+    assert r[0].nodata == -1.0
+    with GeotiffReader(str(Path(tmp_path, "filled.tif"))) as filled:
+        filled[0].set_nodata(-1.0)
+        assert filled[0].nodata == NODATA_VALUE
+
+    # The nodata value survives a pickle round-trip
+    r2 = pickle.loads(pickle.dumps(r))
+    assert r2[0].nodata == -1.0
+    r.close()
+    r2.close()
+
+
 def test_geotiff_reader_context_manager(tmp_path: Path):
     # Write a grid to open as a context manager
     p = Path(tmp_path, "ctx.tif")

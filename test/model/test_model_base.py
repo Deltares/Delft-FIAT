@@ -96,14 +96,22 @@ def test_basemodel_read_hazard_nodata(
     model_settings: Callable[[str], GeomSettings],
     hazard_time_path: Path,
 ):
-    # Set a hazard file with a layer without nodata value and the nodata setting
+    # Set a hazard file with a layer without nodata value and a nodata per layer,
+    # the layer with a fill value in the file keeps it
     settings = model_settings("geom_event.toml")
     settings.update(
         hazard={
             **settings.to_dict()["hazard"],
             "file": hazard_time_path,
-            "settings": {"nodata": -9999.0},
-            "variables": [{"name": "plain", "type": "water_depth"}],
+            "variables": [
+                {"name": "plain", "type": "water_depth", "nodata": -1.0},
+                {
+                    "name": "data",
+                    "type": "water_depth",
+                    "nodata": -2.0,
+                    "reduce": "max",
+                },
+            ],
         }
     )
 
@@ -111,7 +119,8 @@ def test_basemodel_read_hazard_nodata(
     m = BaseModel(settings)
 
     # Assert the state
-    assert m.hazard.variables["plain"].nodata == -9999.0
+    assert m.hazard.variables["plain"].nodata == -1.0
+    assert m.hazard.variables["data"].nodata == -9999.0
     m.close()
 
 

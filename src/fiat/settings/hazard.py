@@ -7,7 +7,7 @@ from pydantic import (
 )
 
 from fiat.settings.file import InputFileModel
-from fiat.settings.variables import SpatialVariable
+from fiat.settings.variables import GridVariable
 
 __all__ = ["Hazard"]
 
@@ -22,13 +22,8 @@ class HazardSettings(BaseModel):
         description="Spatial reference system of the file.",
     )
 
-    nodata: float | None = Field(
-        default=None,
-        description="Nodata value for netCDF layers that have no '_FillValue'.",
-    )
 
-
-class HazardVariable(SpatialVariable):
+class HazardVariable(GridVariable):
     """Settings for a variable (band) of the hazard dataset."""
 
     rp: float | None = Field(

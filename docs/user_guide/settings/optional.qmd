@@ -17,9 +17,8 @@ Here we provide an overview of all optional/ non essential settings that the use
 | [resalg](#hazard)                             | string      | nearest       |
 | **[hazard.settings]**                         |             |               |
 | [crs](#hazard)                                | string      | -             |
-| [nodata](#hazard)                             | float       | -             |
 | **[[hazard.variables]]**                      |             |               |
-| [name, type, rp, value, reduce](#hazard.variables) |          | -             |
+| [name, type, rp, value, nodata, reduce](#hazard.variables) |   | -             |
 | **[[exposure]]** (geom)                       |             |               |
 | **[exposure.variables]** (geom)               |             |               |
 | [area_method](#exposure-geom)                 | string      | centroid      |
@@ -31,9 +30,8 @@ Here we provide an overview of all optional/ non essential settings that the use
 | [resalg](#exposure-grid)                      | string      | nearest       |
 | **[exposure.settings]** (grid)                |             |               |
 | [crs](#exposure-grid)                         | string      | -             |
-| [nodata](#exposure-grid)                      | float       | -             |
 | **[[exposure.variables]]** (grid)             |             |               |
-| [name, type, vulnerability, fn_curve, values, value, reduce](#exposure.variables) | | - |
+| [name, type, vulnerability, fn_curve, values, value, nodata, reduce](#exposure.variables) | | - |
 | **[[vulnerability.variables]]**               |             |               |
 | [name, method, types](#vulnerability.variables) |           | -             |
 : Settings.toml input (optional fields) {#tbl-toml .hover}
@@ -60,8 +58,6 @@ Here we provide an overview of all optional/ non essential settings that the use
 
 - `settings.crs`: Projection of the hazard data if it cannot be inferred from the dataset itself.
 
-- `settings.nodata`: Nodata value for spatial netCDF layers that have no `_FillValue` in the file. Layers that do have one keep it. Ignored for GeoTIFF.
-
 #### Variables
 The variables of the input data (vulnerability datasets, hazard bands and gridded exposure layers) that are used are specified with a `variables` entry per variable; at least one entry is required for each of them. These entries are the **only** source of the attributes of the variables: attributes in the files (e.g. `type`, `rp`, `method`) are not read, and variables of a file without an entry are ignored. Every `name` must exist in its file, unless the entry defines a uniform layer with `value` (hazard and grid exposure only). A `value` entry must name a variable that is not in the file.
 
@@ -71,6 +67,7 @@ The variables of the input data (vulnerability datasets, hazard bands and gridde
 - `type`: The hazard type, e.g. 'water_depth' or 'duration' (required).
 - `rp`: The return period of the band (required for every band when `risk` is true).
 - `value`: Constant value of a uniform layer that is not in the file.
+- `nodata`: Nodata value of the band, used when the band has none in the file (the file wins).
 - `reduce`: How to reduce the non-spatial dimensions (e.g. time) of the band, see [reducing dimensions](../data/hazard.qmd#reducing-dimensions).
 
 See [hazard data](../data/hazard.qmd#settings).
@@ -85,6 +82,7 @@ Only for the grid model.
 - `fn_curve`: The curve id looked up in the linked vulnerability dataset(s) (required for type 'default').
 - `values`: The category-value variables of a categorized layer.
 - `value`: Constant value of a uniform layer that is not in the file.
+- `nodata`: Nodata value of the layer, used when the layer has none in the file (the file wins).
 - `reduce`: How to reduce the non-spatial dimensions (e.g. time) of the layer, see [reducing dimensions](../data/hazard.qmd#reducing-dimensions).
 
 See [grid exposure data](../data/exposure/grid.qmd#settings).
@@ -112,5 +110,3 @@ See [vulnerability data](../data/vulnerability.qmd#settings).
 - `resalg`: Method used during resampling/ reprojecting. Default is 'nearest', i.e. nearest neighbour.
 
 - `settings.crs`: Projection of the gridded exposure data if it cannot be inferred from the dataset itself.
-
-- `settings.nodata`: Nodata value for spatial netCDF layers that have no `_FillValue` in the file. Layers that do have one keep it. Ignored for GeoTIFF.

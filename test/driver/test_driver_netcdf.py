@@ -546,6 +546,22 @@ def test_reader_pickle_keeps_nodata(tmp_path: Path):
     assert obj.variables["data"].nodata == -9999.0
 
 
+def test_variable_set_nodata_pickle(hazard_time_path: Path):
+    # The nodata is a fallback, a variable with a fill value keeps its own
+    ds = NetcdfReader(hazard_time_path)
+    ds.variables["plain"].set_nodata(-1.0)
+    ds.variables["data"].set_nodata(-2.0)
+    assert ds.variables["plain"].nodata == -1.0
+    assert ds.variables["data"].nodata == -9999.0
+
+    # Rebuild using pickle
+    obj = pickle.loads(pickle.dumps(ds))
+
+    # Assert the nodata values are kept
+    assert obj.variables["plain"].nodata == -1.0
+    assert obj.variables["data"].nodata == -9999.0
+
+
 def test_reader_pickle_keeps_reduction(hazard_time_path: Path):
     # Set the reduction of a variable
     ds = NetcdfReader(hazard_time_path)

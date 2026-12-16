@@ -95,6 +95,12 @@ cdef class GeotiffBand:
         self._data = data
         return self._data
 
+    # Set methods
+    def set_nodata(self, value):
+        """Set the nodata value of a band that has none in the file."""
+        if self._nodata is None:
+            self._nodata = value
+
     # Get methods
     def get_attr(self, var):
         """Get a per-band metadata attribute by name."""
@@ -184,7 +190,17 @@ cdef class GeotiffReader:
         return iter(self._variables)
 
     def __reduce__(self):
-        return self.__class__, (self.path, self._crs)
+        # The nodata values are the only state that is not in the file
+        nodata = {
+            item.name: item.nodata
+            for item in self._variables
+            if item.nodata is not None
+        }
+        return self.__class__, (self.path, self._crs), nodata
+
+    def __setstate__(self, state):
+        for name, value in state.items():
+            self.variables[name].set_nodata(value)
 
     # Private methods
     cdef void _build_bands(self, TiffInfo& info) except *:

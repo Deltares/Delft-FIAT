@@ -62,7 +62,6 @@ OUTPUT = "output"
 PATH = "path"
 PROJECTION = "projection"
 REDUCE = "reduce"
-REDUCERS = ("max", "min", "mean", "sum", "median")
 RESALG = "resalg"
 RISING = "rising"
 RISK = "risk"
@@ -137,6 +136,8 @@ OBJECT_ID = "object_id"
 NODATA_VALUE = -9999
 # Maximum deviation of an affine grid, relative to the cell size
 AFFINE_RTOL = 1e-3
+# Available reducers
+REDUCERS = ("max", "min", "mean", "sum", "median")
 
 ## Define function variables for FIAT
 BLACKLIST = type, ModuleType, FunctionType

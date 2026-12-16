@@ -24,7 +24,12 @@ from fiat.model.meta import (
     get_run_meta,
     get_vulnerability_meta,
 )
-from fiat.model.util import apply_constants, apply_reductions, create_2d_windows
+from fiat.model.util import (
+    apply_constants,
+    apply_nodata,
+    apply_reductions,
+    create_2d_windows,
+)
 from fiat.open import open_grid
 from fiat.settings import GridSettings
 from fiat.util import (
@@ -87,7 +92,8 @@ class GridModel(BaseModel):
 
         logger.info(f"Reading exposure grid ('{file.name}')")
         data = open_grid(file, **kwargs)
-        # Reduce the non-spatial dimensions, before any reprojection
+        # Set the nodata and reduce the non-spatial dimensions, before any reprojection
+        apply_nodata(data, self.settings.exposure.variables)
         apply_reductions(data, self.settings.exposure.variables)
         ## checks
         logger.info("Executing exposure data checks...")

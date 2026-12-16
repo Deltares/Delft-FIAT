@@ -9,7 +9,7 @@ from pydantic import (
 
 from fiat.util import REDUCE, REDUCERS
 
-__all__ = ["SpatialVariable", "Variable"]
+__all__ = ["GridVariable", "Variable"]
 
 
 class Variable(BaseModel):
@@ -23,8 +23,12 @@ class Variable(BaseModel):
     )
 
 
-class SpatialVariable(Variable):
-    """Base settings for a spatial variable (layer) of an input dataset."""
+class GridVariable(Variable):
+    """Base settings for a grid variable (layer) of an input dataset."""
+
+    nodata: float | None = Field(
+        default=None, description="Nodata value of the variable, if not set in the file"
+    )
 
     reduce: str | dict[str, str | int] | None = Field(
         default=None,

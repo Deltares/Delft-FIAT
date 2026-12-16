@@ -11,7 +11,7 @@ These are the unreleased changes.
 - Support for rotated (affine) grids as hazard and grid exposure data (NetCDF and GeoTIFF)
 - Support for writing geoTIFF files
 - Grid layers (default and categorized) can combine multiple vulnerability datasets that share an axis type in one calculation, in the order of the links
-- `settings.nodata` for hazard and grid exposure to set the nodata value of netCDF layers without `_FillValue`
+- `nodata` for hazard and grid exposure variables to set the nodata value of layers that have none in the file
 - `reduce` for hazard and grid exposure variables to reduce the non-spatial dimensions (e.g. time) of netCDF layers, by a reducer (`max`, `min`, `mean`, `sum`, `median`) or an index, for all dimensions or per dimension
 
 ### Changed

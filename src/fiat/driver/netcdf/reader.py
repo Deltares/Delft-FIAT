@@ -241,6 +241,18 @@ class NetcdfVariable:
             origin[0] : origin[0] + shape[1],
         ] = data
 
+    def set_nodata(self, value: float | None) -> None:
+        """Set the nodata value of a spatial variable that has none in the file.
+
+        Parameters
+        ----------
+        value : float | None
+            The nodata value. Ignored when the variable already has one (the file
+            wins) and for non-spatial variables.
+        """
+        if self._nodata is None and self._spatial:
+            self._nodata = value
+
     def set_reduce(self, spec: str | dict[str, str | int] | None) -> None:
         """Set how the non-spatial dimensions of the variable are reduced on load.
 
@@ -438,7 +450,7 @@ class NetcdfReader:
         return iter(self._variables)
 
     def __reduce__(self):
-        # The constant layers and reductions are the only state that is not in the file
+        # The constant layers, reductions and nodata are the only state not in the file
         constants = [
             item for item in self._variables if isinstance(item, ConstantVariable)
         ]
@@ -447,15 +459,22 @@ class NetcdfReader:
             for item in self._variables
             if not isinstance(item, ConstantVariable) and item.reduce is not None
         }
+        nodata = {
+            item.name: item.nodata
+            for item in self._variables
+            if not isinstance(item, ConstantVariable) and item.nodata is not None
+        }
         args = (self.path, self._crs, self._mask, self._nodata)
-        return self.__class__, args, (constants, reductions)
+        return self.__class__, args, (constants, reductions, nodata)
 
-    def __setstate__(self, state: tuple[list["ConstantVariable"], dict]):
-        constants, reductions = state
+    def __setstate__(self, state: tuple[list["ConstantVariable"], dict, dict]):
+        constants, reductions, nodata = state
         for item in constants:
             self._add_variable(item)
         for name, spec in reductions.items():
             self.variables[name].set_reduce(spec)
+        for name, value in nodata.items():
+            self.variables[name].set_nodata(value)
 
     def __repr__(self):
         return self.src.__repr__()
