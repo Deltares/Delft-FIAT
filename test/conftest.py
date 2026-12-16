@@ -12,16 +12,17 @@ import numpy as np
 import pytest
 from pyproj.crs import CRS
 
-from fiat.driver import FlatGeobufReader, NetcdfReader, Table, fgb
+from fiat.driver import FlatGeobufReader, NetcdfReader, Table
+from fiat.driver.geotiff import GeotiffWriter
 from fiat.log import Logger
 from fiat.open import open_csv, open_geom, open_grid
 from fiat.settings import GeomSettings, GridSettings, load_settings
 
 TEST_MODULE = Path(__file__).parent
-# Rotation of 30 degrees (counter clockwise) for the rotated grid tests
+# Rotation of 15 degrees (counter clockwise), like the generated rotated data
 ROTATION = np.array(
-    [[np.cos(np.radians(30)), -np.sin(np.radians(30))],
-     [np.sin(np.radians(30)), np.cos(np.radians(30))]],
+    [[np.cos(np.radians(15)), -np.sin(np.radians(15))],
+     [np.sin(np.radians(15)), np.cos(np.radians(15))]],
 )  # fmt: skip
 
 
@@ -61,6 +62,13 @@ def exposure_geom_tmp_path(tmp_path: Path, exposure_geom_path: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
+def exposure_geom_rotated_path(testdata_dir: Path) -> Path:
+    p = Path(testdata_dir, "exposure", "spatial_rotated.fgb")
+    assert p.is_file()
+    return p
+
+
+@pytest.fixture(scope="session")
 def exposure_grid_path(testdata_dir: Path) -> Path:
     p = Path(testdata_dir, "exposure", "spatial.nc")
     assert p.is_file()
@@ -86,6 +94,63 @@ def hazard_event_tmp_path(tmp_path: Path, hazard_event_path: Path) -> Path:
     p = Path(tmp_path, "event_map.nc")
     shutil.copy2(hazard_event_path, p)
     assert p.is_file()
+    return p
+
+
+@pytest.fixture(scope="session")
+def hazard_event_rotated_path(testdata_dir: Path) -> Path:
+    p = Path(testdata_dir, "event_map_rotated.nc")
+    assert p.is_file()
+    return p
+
+
+@pytest.fixture
+def hazard_event_rotated_tmp_path(
+    tmp_path: Path,
+    hazard_event_rotated_path: Path,
+) -> Path:
+    p = Path(tmp_path, "event_map_rotated.nc")
+    shutil.copy2(hazard_event_rotated_path, p)
+    assert p.is_file()
+    return p
+
+
+@pytest.fixture
+def hazard_event_tif_path(tmp_path: Path, crs_4326: CRS) -> Path:
+    # A GeoTIFF hazard map (without non-spatial dimensions)
+    p = Path(tmp_path, "event_map.tif")
+    w = GeotiffWriter(p)
+    w.set_block_size(16)
+    w.set_transform((0.0, 1.0, 0.0, 10.0, 0.0, -1.0), (10, 10))
+    w.set_spatial_ref(crs_4326)
+    w.create_spatial_variable("data")
+    w.variables["data"].set(np.ones((10, 10), dtype="f4"), origin=(0, 0))
+    w.close()
+    return p
+
+
+@pytest.fixture
+def hazard_time_path(tmp_path: Path) -> Path:
+    # A hazard map with a leading (time) and a trailing (ens) non-spatial dimension
+    p = Path(tmp_path, "event_map_time.nc")
+    with nc4.Dataset(filename=p, mode="w") as ds:
+        ds.createDimension("time", 4)
+        ds.createDimension("ens", 2)
+        for name in ("lat", "lon"):
+            ds.createDimension(dimname=name, size=3)
+            dim = ds.createVariable(varname=name, datatype="f4", dimensions=(name,))
+            dim[:] = np.arange(0.5, 3.0, 1.0)
+        ds.createVariable("spatial_ref", "i4").setncattr(
+            "crs_wkt", CRS.from_epsg(4326).to_wkt()
+        )
+        data = ds.createVariable(
+            "data", "f4", ("time", "lat", "lon", "ens"), fill_value=-9999.0
+        )
+        values = np.arange(4 * 3 * 3 * 2, dtype="f4").reshape(4, 3, 3, 2)
+        values[:, 0, 0, :] = -9999.0  # nodata in every slice
+        values[0, 1, 1, :] = -9999.0  # nodata in one slice
+        data[:] = values
+        ds.createVariable("plain", "f4", ("lat", "lon"))[:] = 1.0
     return p
 
 
@@ -143,83 +208,6 @@ def rotate_gtf(
         return tuple(float(v) for v in (x0, a, b, y0, d, e))
 
     return _rotate
-
-
-@pytest.fixture
-def rotated_nc_copy(
-    tmp_path: Path,
-    rotate_xy: Callable[[Any, Any], tuple[np.ndarray, np.ndarray]],
-) -> Callable[[Path], Path]:
-    # Copy a lat/lon netcdf file as a rotated grid with 2D coordinates (xc, yc)
-    def _factory(src: Path) -> Path:
-        dst = Path(tmp_path, f"{src.stem}_rotated.nc")
-        with nc4.Dataset(src) as ds_src, nc4.Dataset(dst, "w") as ds_dst:
-            ds_src.set_auto_mask(False)
-            xc, yc = rotate_xy(*np.meshgrid(ds_src["lon"][:], ds_src["lat"][:]))
-            ds_dst.createDimension("y", xc.shape[0])
-            ds_dst.createDimension("x", xc.shape[1])
-            ds_dst.createVariable("xc", "f8", ("y", "x"))[:] = xc
-            ds_dst.createVariable("yc", "f8", ("y", "x"))[:] = yc
-            for name, v in ds_src.variables.items():
-                if name in ("lat", "lon"):
-                    continue
-                attrs = {k: v.getncattr(k) for k in v.ncattrs()}
-                fill = attrs.pop("_FillValue", None)
-                dims = tuple({"lat": "y", "lon": "x"}.get(d, d) for d in v.dimensions)
-                out = ds_dst.createVariable(name, v.datatype, dims, fill_value=fill)
-                out.setncatts(attrs)
-                if "y" in dims:
-                    out.setncattr("coordinates", "xc yc")
-                out[:] = v[:]
-        return dst
-
-    return _factory
-
-
-@pytest.fixture
-def rotated_geom_copy(
-    tmp_path: Path,
-    rotate_xy: Callable[[Any, Any], tuple[np.ndarray, np.ndarray]],
-) -> Callable[[Path], Path]:
-    # Copy a FlatGeobuf file with the geometries rotated
-    def _factory(src: Path) -> Path:
-        dst = Path(tmp_path, f"{src.stem}_rotated.fgb")
-        with open_geom(src) as ds:
-            p = ds.profile
-            writer = fgb.FlatGeobufWriter(
-                dst.as_posix(),
-                col_names=list(p.fields),
-                col_types=list(p.dtypes),
-                geom_type=p.geom_type,
-                name=dst.stem,
-                crs_wkt=p.crs_wkt,
-                crs_org=p.crs_org,
-                crs_code=p.crs_code,
-            )
-            for ft in ds:
-                xy = np.stack(rotate_xy(*np.reshape(ft.geometry.xy, (-1, 2)).T), 1)
-                writer.add_feature(
-                    xy.ravel(), ft.geometry.ends, ft.geometry.parts, ft.values
-                )
-            writer.finalize()
-        return dst
-
-    return _factory
-
-
-@pytest.fixture
-def hazard_event_rotated_path(
-    hazard_event_path: Path,
-    rotated_nc_copy: Callable[[Path], Path],
-) -> Path:
-    return rotated_nc_copy(hazard_event_path)
-
-
-@pytest.fixture
-def hazard_event_rotated_data(hazard_event_rotated_path: Path) -> NetcdfReader:
-    ds = open_grid(hazard_event_rotated_path)  # Read only
-    assert isinstance(ds, NetcdfReader)
-    return ds
 
 
 @pytest.fixture(scope="session")
@@ -318,6 +306,13 @@ def exposure_geom_data(exposure_geom_path: Path) -> FlatGeobufReader:
     return ds
 
 
+@pytest.fixture(scope="session")
+def exposure_geom_rotated_data(exposure_geom_rotated_path: Path) -> FlatGeobufReader:
+    ds = open_geom(exposure_geom_rotated_path)  # Read only
+    assert isinstance(ds, FlatGeobufReader)
+    return ds
+
+
 @pytest.fixture
 def exposure_grid_data(exposure_grid_path: Path) -> NetcdfReader:
     ds = open_grid(exposure_grid_path)  # Read only
@@ -345,6 +340,13 @@ def hazard_event_data(hazard_event_path: Path) -> NetcdfReader:
 @pytest.fixture
 def hazard_event_highres_data(hazard_event_highres_path: Path) -> NetcdfReader:
     ds = open_grid(hazard_event_highres_path)  # Read only
+    assert isinstance(ds, NetcdfReader)
+    return ds
+
+
+@pytest.fixture
+def hazard_event_rotated_data(hazard_event_rotated_path: Path) -> NetcdfReader:
+    ds = open_grid(hazard_event_rotated_path)  # Read only
     assert isinstance(ds, NetcdfReader)
     return ds
 

@@ -282,21 +282,20 @@ match geotransform of exposure data ([0, 0.5, 0, 10, 0, -0.5])"
     )
 
 
-def test_check_grid_exact_rotation(
+def test_check_grid_exact_fail_gtf_rotation(
     mocked_hazard_grid: MagicMock,
     mocked_exp_grid: MagicMock,
     caplog: Logger,
 ):
-    # A small rotation (in degrees) must not be rounded away
-    mocked_hazard_grid.profile.transform = (0, 1.0, 0.0, 10.0, 0.0, -1.0)
+    # Set a small rotation (in degrees), which must not be rounded away
     mocked_exp_grid.profile.transform = (0, 1.0, 0.05, 10.0, 0.05, -1.0)
-    assert not check_grid_exact(mocked_hazard_grid, mocked_exp_grid)
 
-    # The same rotated transform up to numerical noise passes
-    transform = (5.0, 0.8660254, 0.5, 8.0, -0.5, -0.8660254)
-    mocked_hazard_grid.profile.transform = transform
-    mocked_exp_grid.profile.transform = tuple(v + 1e-9 for v in transform)
-    assert check_grid_exact(mocked_hazard_grid, mocked_exp_grid)
+    # Call the method should produce a warning and a False return
+    b = check_grid_exact(mocked_hazard_grid, mocked_exp_grid)
+
+    # Assert the output
+    assert not b
+    assert "Geotransform of hazard data" in caplog.text
 
 
 def test_check_grid_exact_fail_shape(
@@ -324,6 +323,24 @@ def test_check_grid_exact_pass(
     mocked_exp_grid: MagicMock,
     caplog: Logger,
 ):
+    # Call the method which should return true and no logging message
+    b = check_grid_exact(mocked_hazard_grid, mocked_exp_grid)
+
+    # Assert the output
+    assert b
+    assert caplog.text == ""
+
+
+def test_check_grid_exact_pass_rotated(
+    mocked_hazard_grid: MagicMock,
+    mocked_exp_grid: MagicMock,
+    caplog: Logger,
+):
+    # Set a rotated transform, equal up to numerical noise
+    transform = (5.0, 0.8660254, 0.5, 8.0, -0.5, -0.8660254)
+    mocked_hazard_grid.profile.transform = transform
+    mocked_exp_grid.profile.transform = tuple(v + 1e-9 for v in transform)
+
     # Call the method which should return true and no logging message
     b = check_grid_exact(mocked_hazard_grid, mocked_exp_grid)
 

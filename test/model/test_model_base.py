@@ -92,6 +92,71 @@ def test_basemodel_read_hazard_constants(model_settings: Callable[[str], GridSet
     m.close()
 
 
+def test_basemodel_read_hazard_nodata(
+    model_settings: Callable[[str], GeomSettings],
+    hazard_time_path: Path,
+):
+    # Set a hazard file with a layer without nodata value and the nodata setting
+    settings = model_settings("geom_event.toml")
+    settings.update(
+        hazard={
+            **settings.to_dict()["hazard"],
+            "file": hazard_time_path,
+            "settings": {"nodata": -9999.0},
+            "variables": [{"name": "plain", "type": "water_depth"}],
+        }
+    )
+
+    # Create the object
+    m = BaseModel(settings)
+
+    # Assert the state
+    assert m.hazard.variables["plain"].nodata == -9999.0
+    m.close()
+
+
+def test_basemodel_read_hazard_reduce(
+    model_settings: Callable[[str], GeomSettings],
+    hazard_time_path: Path,
+):
+    # Set a hazard file with non-spatial dimensions and the reduction
+    settings = model_settings("geom_event.toml")
+    settings.update(
+        hazard={
+            **settings.to_dict()["hazard"],
+            "file": hazard_time_path,
+            "variables": [{"name": "data", "type": "water_depth", "reduce": "max"}],
+        }
+    )
+
+    # Create the object
+    m = BaseModel(settings)
+
+    # Assert the state
+    assert m.hazard.variables["data"].reduce == {"time": "max", "ens": "max"}
+    assert not m.hazard.variables["data"].needs_reduce
+    m.close()
+
+
+def test_basemodel_read_hazard_reduce_missing(
+    model_settings: Callable[[str], GeomSettings],
+    hazard_time_path: Path,
+):
+    # Set a hazard file with non-spatial dimensions, but no reduction
+    settings = model_settings("geom_event.toml")
+    settings.update(
+        hazard={
+            **settings.to_dict()["hazard"],
+            "file": hazard_time_path,
+            "variables": [{"name": "data", "type": "water_depth"}],
+        }
+    )
+
+    # Assert the error when building the model
+    with pytest.raises(FIATDataError, match="reduce"):
+        BaseModel(settings)
+
+
 def test_basemodel_read_hazard_warnings(
     model_settings: Callable[[str], GeomSettings],
     caplog: Logger,

@@ -10,7 +10,7 @@ from pydantic import (
 
 from fiat.method.util import ZONAL_CODES
 from fiat.settings.file import InputFileModel
-from fiat.settings.variables import Variable
+from fiat.settings.variables import SpatialVariable
 from fiat.util import (
     AREA__METHOD,
     AREA__METHODS,
@@ -124,7 +124,7 @@ class ExposureGridSettings(BaseModel):
     )
 
 
-class ExposureGridVariable(Variable):
+class ExposureGridVariable(SpatialVariable):
     """Settings for a variable (layer) of the exposure grid dataset."""
 
     fn_curve: str | int | None = Field(

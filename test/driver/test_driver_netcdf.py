@@ -78,53 +78,6 @@ def test_netcdf_read_transform(hazard_event_path: Path):
     )
 
 
-def test_netcdf_load(hazard_event_path: Path):
-    # Open the dataset
-    ds = NetcdfReader(hazard_event_path)
-    band = ds.variables["data"]
-
-    # A windowed read returns only that window
-    window = slice(0, 5), slice(0, 5)
-    data = band.load(*window)
-    assert data.shape == (5, 5)
-
-    # Hold a window in memory and have it served from the cache
-    held = band.load(*window)
-    np.testing.assert_array_equal(band[*window], held)
-
-
-def test_netcdf_load_non_spatial(exposure_grid_cat_path: Path):
-    # Open the dataset
-    ds = NetcdfReader(exposure_grid_cat_path)
-    var = ds.variables["exposure_values"]
-
-    # A non spatial variable is always read in full, a window is ignored
-    data = var.load(slice(0, 2), slice(0, 2))
-    np.testing.assert_array_equal(data, [0, 5000, 3000])
-    np.testing.assert_array_equal(var.data, [0, 5000, 3000])
-
-
-def test_netcdf_get_attr(tmp_path: Path):
-    # Create a minimal dataset with a global attribute
-    p = Path(tmp_path, "foo.nc")
-    src = nc4.Dataset(filename=p, mode="w")
-    for name in ("lat", "lon"):
-        src.createDimension(dimname=name, size=3)
-        dim = src.createVariable(varname=name, datatype="f4", dimensions=(name,))
-        dim[:] = np.arange(0.5, 3.0, 1.0)
-    src.setncattr("title", "foo")
-    src.close()
-
-    # Open the dataset
-    ds = NetcdfReader(p)
-
-    # Assert the attribute getters
-    assert ds.get_attr("title") == "foo"
-    assert ds.get_attr_lazy("title") == "foo"
-    # The lazy getter is forgiving
-    assert ds.get_attr_lazy("bar") is None
-
-
 def test_netcdf_read_no_fill_value(tmp_path: Path):
     # Create a dataset with a scalar and a spatial variable without a _FillValue
     p = Path(tmp_path, "foo.nc")
@@ -151,7 +104,6 @@ def test_netcdf_read_no_fill_value(tmp_path: Path):
     assert ds.variables["inp"].nodata is None
     assert ds.variables["data"].nodata == -9999.0
     assert ds.variables["filled"].nodata == -1.0
-    assert pickle.loads(pickle.dumps(ds)).variables["data"].nodata == -9999.0
     ds.close()
 
 
@@ -175,11 +127,134 @@ def test_netcdf_read_2d_xy_float32(tmp_path: Path):
     zs.setncattr("coordinates", "x y")
     src.close()
 
+    # Open the dataset
     ds = NetcdfReader(p)
+
+    # Assert the profile, the crs and that the coordinates are not data
     assert ds.profile.shape == (4, 5)
     assert get_crs_repr(ds.profile.crs) == "EPSG:32630"
     assert ds.names == ["zs"]
     assert ds.variables["zs"].is_spatial
+    ds.close()
+
+
+@pytest.mark.parametrize(
+    ("attrs", "expected"),
+    [
+        ({"crs_wkt": CRS.from_epsg(4326).to_wkt()}, "EPSG:4326"),
+        ({"spatial_ref": CRS.from_epsg(4326).to_wkt()}, "EPSG:4326"),
+        ({"epsg_code": "EPSG:3857"}, "EPSG:3857"),
+        ({"epsg": 32630}, "EPSG:32630"),
+        ({}, None),
+    ],
+)
+def test_netcdf_read_crs_attrs(tmp_path: Path, attrs: dict, expected: str | None):
+    # Create a dataset with a reference variable that holds the crs
+    p = Path(tmp_path, "foo.nc")
+    src = nc4.Dataset(filename=p, mode="w")
+    for name in ("lat", "lon"):
+        src.createDimension(dimname=name, size=3)
+        dim = src.createVariable(varname=name, datatype="f4", dimensions=(name,))
+        dim[:] = np.arange(0.5, 3.0, 1.0)
+    src.createVariable(varname="spatial_ref", datatype="i4").setncatts(attrs)
+    src.close()
+
+    # Open the dataset
+    ds = NetcdfReader(p)
+
+    # Assert the crs, the first one that is available is used
+    if expected is None:
+        assert ds.profile.crs is None
+    else:
+        assert get_crs_repr(ds.profile.crs) == expected
+    ds.close()
+
+
+def test_netcdf_read_rotated(
+    hazard_event_rotated_path: Path,
+    hazard_event_transform_rotated: tuple,
+):
+    # Open the dataset, a grid with 2D coordinates
+    ds = NetcdfReader(hazard_event_rotated_path)
+
+    # Assert the profile and that the coordinates are not data
+    assert ds.profile.is_rotated
+    assert ds.profile.shape == (10, 10)
+    np.testing.assert_allclose(ds.profile.transform, hazard_event_transform_rotated)
+    assert get_crs_repr(ds.profile.crs) == "EPSG:4326"
+    assert ds.names == ["data"]
+    assert ds.variables["data"].is_spatial
+    assert ds.spatial_dims == ("y", "x")
+    ds.close()
+
+
+def test_netcdf_read_rotated_fail(hazard_event_rotated_tmp_path: Path):
+    # Move a cell, so the coordinates are not on a regular grid
+    with nc4.Dataset(hazard_event_rotated_tmp_path, "r+") as ds:
+        ds["xc"][5, 5] += 0.2
+
+    # Assert the error
+    with pytest.raises(FIATDataError, match="affine"):
+        NetcdfReader(hazard_event_rotated_tmp_path)
+
+
+def test_netcdf_load(hazard_event_path: Path):
+    # Open the dataset
+    ds = NetcdfReader(hazard_event_path)
+    band = ds.variables["data"]
+
+    # A windowed read returns only that window
+    window = slice(0, 5), slice(0, 5)
+    data = band.load(*window)
+    assert data.shape == (5, 5)
+
+    # Hold a window in memory and have it served from the cache
+    held = band.load(*window)
+    np.testing.assert_array_equal(band[*window], held)
+
+
+def test_netcdf_load_non_spatial(exposure_grid_cat_path: Path):
+    # Open the dataset
+    ds = NetcdfReader(exposure_grid_cat_path)
+    var = ds.variables["exposure_values"]
+
+    # A non spatial variable is always read in full, a window is ignored
+    data = var.load(slice(0, 2), slice(0, 2))
+    np.testing.assert_array_equal(data, [0, 5000, 3000])
+    np.testing.assert_array_equal(var.data, [0, 5000, 3000])
+
+
+def test_netcdf_load_rotated(hazard_event_rotated_path: Path):
+    # Load a window, also of a constant layer
+    ds = NetcdfReader(hazard_event_rotated_path)
+    ds.add_constant("dur", 3.0)
+    ds.load(slice(1, 3), slice(2, 5))
+
+    # Assert the shape of the windows
+    assert ds.variables["data"].data.shape == (2, 3)
+    assert ds.variables["dur"].data.shape == (2, 3)
+    ds.close()
+
+
+def test_netcdf_get_attr(tmp_path: Path):
+    # Create a minimal dataset with a global attribute
+    p = Path(tmp_path, "foo.nc")
+    src = nc4.Dataset(filename=p, mode="w")
+    for name in ("lat", "lon"):
+        src.createDimension(dimname=name, size=3)
+        dim = src.createVariable(varname=name, datatype="f4", dimensions=(name,))
+        dim[:] = np.arange(0.5, 3.0, 1.0)
+    src.setncattr("title", "foo")
+    src.close()
+
+    # Open the dataset
+    ds = NetcdfReader(p)
+
+    # Assert the attribute getters
+    assert ds.get_attr("title") == "foo"
+    assert ds.get_attr_lazy("title") == "foo"
+    # The lazy getter is forgiving
+    assert ds.get_attr_lazy("bar") is None
 
 
 def test_netcdf_variable_attr(exposure_grid_cat_path: Path):
@@ -235,6 +310,63 @@ def test_netcdf_variable_is_spatial(exposure_grid_cat_path: Path):
     assert ds.names == ["exposure", "exposure_values", "exposure_values2"]
     assert ds.variables["exposure"].is_spatial
     assert not ds.variables["exposure_values"].is_spatial
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")  # all-nodata cell in expected
+def test_netcdf_variable_reduce(hazard_time_path: Path):
+    # Open the dataset
+    ds = NetcdfReader(hazard_time_path)
+    var = ds.variables["data"]
+    raw = ds.src.variables["data"][:]
+    raw = np.where(raw == -9999.0, np.nan, raw)
+
+    # Without a reduction the variable is flagged and skipped on load
+    assert var.extra_dims == ("time", "ens")
+    assert var.needs_reduce
+    ds.load()
+    assert var.data is None
+
+    # One reducer for all the dimensions, nodata ignored and kept where all nodata
+    var.set_reduce("max")
+    out = var.load()
+    expected = np.nanmax(raw, axis=(0, 3))
+    expected[0, 0] = -9999.0
+    np.testing.assert_array_equal(out, expected)
+    assert out.dtype == np.float32
+
+    # A reducer or index per dimension, the index is negative here
+    var.set_reduce({"time": "mean", "ens": -1})
+    out = var.load()
+    expected = np.nanmean(raw[..., -1], axis=0)
+    expected[0, 0] = -9999.0
+    np.testing.assert_allclose(out, expected)
+    ds.close()
+
+
+def test_netcdf_variable_reduce_plain(hazard_time_path: Path):
+    # Open the dataset
+    ds = NetcdfReader(hazard_time_path)
+    var = ds.variables["plain"]
+
+    # Nothing to reduce for a variable with only spatial dimensions
+    var.set_reduce("max")
+    assert not var.needs_reduce
+    assert var.load().shape == (3, 3)
+    ds.close()
+
+
+def test_netcdf_variable_reduce_window(hazard_time_path: Path):
+    # Open the dataset
+    ds = NetcdfReader(hazard_time_path)
+    var = ds.variables["data"]
+    var.set_reduce({"time": 1, "ens": "sum"})
+
+    # A window is applied on the spatial dimensions, not on the first dimensions
+    full = var.load()
+    out = var.load(slice(1, 3), slice(0, 2))
+    assert out.shape == (2, 2)
+    np.testing.assert_array_equal(out, full[1:3, 0:2])
+    ds.close()
 
 
 def test_netcdf_state_error(hazard_event_path: Path):
@@ -308,6 +440,26 @@ def test_netcdf_write_window(tmp_path: Path, crs_4326: CRS):
         np.testing.assert_array_equal(r.variables["b"].load(), data[1])
 
 
+def test_netcdf_write_rotated(
+    tmp_path: Path,
+    crs_4326: CRS,
+    hazard_event_transform_rotated: tuple,
+):
+    # Write a rotated grid
+    p = Path(tmp_path, "rotated.nc")
+    ds = NetcdfWriter(p)
+    ds.create_rotated_dims(hazard_event_transform_rotated, (10, 10))
+    ds.set_spatial_ref(crs_4326)
+    ds.create_spatial_variable("data")
+    ds.close()
+
+    # Assert that it reads back as the same rotated grid
+    with NetcdfReader(p) as r:
+        assert r.profile.is_rotated
+        np.testing.assert_allclose(r.profile.transform, hazard_event_transform_rotated)
+        assert r.variables["data"].get_attr("coordinates") == "xc yc"
+
+
 def test_netcdf_reduce(hazard_event_path: Path):
     # Open the dataset
     ds = NetcdfReader(hazard_event_path)
@@ -375,58 +527,38 @@ def test_reader_pickle_keeps_constants(hazard_event_path: Path):
     )
 
 
-def test_netcdf_read_rotated(
-    hazard_event_rotated_path: Path,
-    hazard_event_transform_rotated: tuple,
-):
-    # Open the dataset, a grid with 2D coordinates
-    ds = NetcdfReader(hazard_event_rotated_path)
+def test_reader_pickle_keeps_nodata(tmp_path: Path):
+    # A spatial variable without a _FillValue, only the reader has a nodata value
+    p = Path(tmp_path, "foo.nc")
+    src = nc4.Dataset(filename=p, mode="w")
+    for name in ("lat", "lon"):
+        src.createDimension(dimname=name, size=3)
+        dim = src.createVariable(varname=name, datatype="f4", dimensions=(name,))
+        dim[:] = np.arange(0.5, 3.0, 1.0)
+    src.createVariable(varname="data", datatype="f4", dimensions=("lat", "lon"))
+    src.close()
+    ds = NetcdfReader(p, nodata=-9999.0)
 
-    # Assert the profile and that the coordinates are not data
-    assert ds.profile.is_rotated
-    assert ds.profile.shape == (10, 10)
-    np.testing.assert_allclose(ds.profile.transform, hazard_event_transform_rotated)
-    assert get_crs_repr(ds.profile.crs) == "EPSG:4326"
-    assert ds.names == ["data"]
-    assert ds.variables["data"].is_spatial
-    assert ds.spatial_dims == ("y", "x")
+    # Rebuild using pickle
+    obj = pickle.loads(pickle.dumps(ds))
 
-
-def test_netcdf_read_rotated_load(hazard_event_rotated_path: Path):
-    # Load a window, also of a constant layer
-    ds = NetcdfReader(hazard_event_rotated_path)
-    ds.add_constant("dur", 3.0)
-    ds.load(slice(1, 3), slice(2, 5))
-
-    # Assert the shape of the windows
-    assert ds.variables["data"].data.shape == (2, 3)
-    assert ds.variables["dur"].data.shape == (2, 3)
+    # Assert the nodata value is kept
+    assert obj.variables["data"].nodata == -9999.0
 
 
-def test_netcdf_read_rotated_fail(hazard_event_rotated_path: Path):
-    # Move a cell, so the coordinates are not on a regular grid
-    with nc4.Dataset(hazard_event_rotated_path, "r+") as ds:
-        ds["xc"][5, 5] += 0.2
+def test_reader_pickle_keeps_reduction(hazard_time_path: Path):
+    # Set the reduction of a variable
+    ds = NetcdfReader(hazard_time_path)
+    ds.variables["data"].set_reduce({"time": "min", "ens": 0})
 
-    # Assert the error
-    with pytest.raises(FIATDataError, match="affine"):
-        NetcdfReader(hazard_event_rotated_path)
+    # Rebuild using pickle
+    obj = pickle.loads(pickle.dumps(ds))
 
-
-def test_netcdf_write_rotated(
-    tmp_path: Path,
-    crs_4326: CRS,
-    hazard_event_transform_rotated: tuple,
-):
-    # Write a rotated grid
-    p = Path(tmp_path, "rotated.nc")
-    ds = NetcdfWriter(p)
-    ds.create_rotated_dims(hazard_event_transform_rotated, (10, 10))
-    ds.set_spatial_ref(crs_4326)
-    ds.create_spatial_variable("data")
+    # Assert the reduction is kept
+    assert obj.variables["data"].reduce == {"time": "min", "ens": 0}
+    np.testing.assert_array_equal(
+        obj.variables["data"].load(),
+        ds.variables["data"].load(),
+    )
     ds.close()
-
-    # Assert that it reads back as the same rotated grid
-    profile = NetcdfReader(p).profile
-    assert profile.is_rotated
-    np.testing.assert_allclose(profile.transform, hazard_event_transform_rotated)
+    obj.close()

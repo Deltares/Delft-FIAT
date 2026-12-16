@@ -21,6 +21,7 @@ from fiat.util import (
     generic_file_check,
     get_crs_repr,
     get_module_attr,
+    is_rotated,
     mean,
     re_filter,
     regex_pattern,
@@ -317,6 +318,13 @@ def test_get_crs_repr_error():
         match="'crs' can not be None.",
     ):
         _ = get_crs_repr(None)
+
+
+def test_is_rotated():
+    # Call the function
+    assert not is_rotated((0.0, 1.0, 0.0, 10.0, 0.0, -1.0))
+    assert is_rotated((0.0, 1.0, 0.05, 10.0, 0.0, -1.0))
+    assert is_rotated((0.0, 1.0, 0.0, 10.0, 0.05, -1.0))
 
 
 def test_mean():  # dunb function, dumb test

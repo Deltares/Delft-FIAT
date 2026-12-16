@@ -221,6 +221,9 @@ def reproject(
         # Constant layers are added again by the model
         if isinstance(var_obj, ConstantVariable):
             continue
+        # Variables with dimensions that are not reduced are not used
+        if var_obj.needs_reduce:
+            continue
         # If the variable is non spatial, just set it and continue
         if not var_obj.is_spatial:
             write_ds.create_variable(

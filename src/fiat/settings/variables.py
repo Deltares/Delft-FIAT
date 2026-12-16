@@ -4,9 +4,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    field_validator,
 )
 
-__all__ = ["Variable"]
+from fiat.util import REDUCE, REDUCERS
+
+__all__ = ["SpatialVariable", "Variable"]
 
 
 class Variable(BaseModel):
@@ -18,3 +21,29 @@ class Variable(BaseModel):
         default=...,
         description="Name of the variable in the dataset.",
     )
+
+
+class SpatialVariable(Variable):
+    """Base settings for a spatial variable (layer) of an input dataset."""
+
+    reduce: str | dict[str, str | int] | None = Field(
+        default=None,
+        description="How to reduce the non-spatial dimensions (e.g. time) of the \
+variable: a reducer ('max', 'min', 'mean', 'sum' or 'median') for all of them, or \
+a reducer or an index per dimension.",
+    )
+
+    # Validator(s)
+    @field_validator(REDUCE, mode="after")
+    @classmethod
+    def validate_reduce(cls, value: str | dict[str, str | int] | None):
+        """Validate the reducer name(s)."""
+        if value is None:
+            return value
+        items = [value] if isinstance(value, str) else value.values()
+        for item in items:
+            if isinstance(item, str) and item not in REDUCERS:
+                raise ValueError(
+                    f"Reducer invalid: '{item}', chose from {REDUCERS} or an index",
+                )
+        return value

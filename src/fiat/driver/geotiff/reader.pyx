@@ -2,7 +2,6 @@
 # distutils: language = c++
 """GeoTIFF/ COG reader."""
 
-import os
 from pathlib import Path
 
 import numpy as np
@@ -116,7 +115,7 @@ cdef class GeotiffReader:
     cdef bytes _data
     cdef const uint8_t* _ptr
     cdef size_t _len
-    cdef readonly str path
+    cdef readonly object path
     cdef bint _closed
 
     # Full-resolution layout.
@@ -144,9 +143,9 @@ cdef class GeotiffReader:
 
     def __cinit__(self, file, crs=None):
         # State and pathing
-        self.path = Path(file).as_posix()
-        if not os.path.isfile(self.path):
-            raise FileNotFoundError(f"{self.path} doesn't exist, can't read")
+        self.path = Path(file)
+        if not self.path.is_file():
+            raise FileNotFoundError(f"{self.path.as_posix()} doesn't exist, can't read")
         self._closed = False
         self._crs = crs
 
@@ -160,7 +159,7 @@ cdef class GeotiffReader:
         # Parse the TIFF structure via the C++ layer
         cdef TiffInfo info
         if parse_tiff(self._ptr, self._len, info) == 0:
-            raise ValueError(f"{self.path} is not a supported TIFF file")
+            raise ValueError(f"{self.path.as_posix()} is not a supported TIFF file")
 
         # Copy the layout, build the spatial profile and the bands
         self._parse_layout(info)

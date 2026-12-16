@@ -6,6 +6,7 @@ from pathlib import Path
 import netCDF4 as nc4
 import numpy as np
 
+from fiat.driver.netcdf.reduce import build_index, reduce_data, resolve_reduce
 from fiat.driver.raster import GridProfile
 from fiat.error import FIATDataError
 
@@ -40,6 +41,8 @@ class NetcdfVariable:
         self._dims: list[str] = None
         self._nodata: float | None = None
         self._spatial: bool = False
+        self._spatial_dims: tuple[str, ...] = ()
+        self._reduce: dict[str, str | int] | None = None
 
         # Held data in memory
         self._data: np.ndarray | None = None
@@ -65,13 +68,17 @@ class NetcdfVariable:
     ):
         # The dimensions
         self._dims = self._obj.dimensions
-        # Spatial flag
+        # Spatial flag and the spatial dimensions
         if spatial_dims is None:
             yflag = not set(YDIMS).isdisjoint(self._obj.dimensions)
             xflag = not set(XDIMS).isdisjoint(self._obj.dimensions)
+            self._spatial_dims = tuple(
+                dim for dim in self._dims if dim in YDIMS or dim in XDIMS
+            )
         else:
             yflag = spatial_dims[0] in self._obj.dimensions
             xflag = spatial_dims[1] in self._obj.dimensions
+            self._spatial_dims = tuple(spatial_dims)
         self._spatial = yflag and xflag
         # The nodata value: the file wins, the fallback only applies to spatial layers
         self._nodata = self._obj.__dict__.get("_FillValue")
@@ -91,10 +98,39 @@ class NetcdfVariable:
         obj._obj = var
         obj._nodata = None
         obj._data = None
+        obj._reduce = None
 
         obj._discover_attributes(spatial_dims, nodata)
 
         return obj
+
+    def _extra_sizes(self) -> dict[str, int]:
+        """Get the size per non-spatial dimension."""
+        sizes = dict(zip(self._dims, self._obj.shape))
+        return {dim: sizes[dim] for dim in self.extra_dims}
+
+    def _window_by_dim(self, window: tuple[slice, ...]) -> dict[str, slice]:
+        """Map the window (y, x) to the spatial dimensions of the variable."""
+        ydim, xdim = self._spatial_dims
+        return {
+            ydim: window[0] if len(window) > 0 else slice(None),
+            xdim: window[1] if len(window) > 1 else slice(None),
+        }
+
+    def _load_reduced(self, window: tuple[slice, ...]) -> np.ndarray:
+        """Read a window of the variable, reducing its non-spatial dimensions."""
+        # Raises when the reduction is not set
+        if self._reduce is None:
+            self.set_reduce(None)
+        # The window is set by name: the non-spatial dimensions can be in front
+        index, axes = build_index(
+            self._dims,
+            self._window_by_dim(window),
+            self._reduce,
+        )
+        data = np.asarray(self._obj[index])
+        # Only indexed (no reducers) leaves 2D data
+        return reduce_data(data, axes, self._nodata) if axes else data
 
     ## Properties
     @property
@@ -133,6 +169,23 @@ class NetcdfVariable:
         """Return whether the variable is a spatial one."""
         return self._spatial
 
+    @property
+    def extra_dims(self) -> tuple[str, ...]:
+        """Return the non-spatial dimensions of a spatial variable."""
+        if not self._spatial:
+            return ()
+        return tuple(dim for dim in self._dims if dim not in self._spatial_dims)
+
+    @property
+    def reduce(self) -> dict[str, str | int] | None:
+        """Return the reduction (reducer or index) per non-spatial dimension."""
+        return self._reduce
+
+    @property
+    def needs_reduce(self) -> bool:
+        """Return whether non-spatial dimensions are left to be reduced."""
+        return bool(self.extra_dims) and self._reduce is None
+
     ## I/O methods
     def clear(self) -> None:
         """Release data from memory."""
@@ -144,13 +197,18 @@ class NetcdfVariable:
     ) -> np.ndarray:
         """Load a window of data into memory.
 
+        The non-spatial dimensions of a spatial variable are reduced
+        (see `set_reduce`) while loading.
+
         Parameters
         ----------
         window : tuple[slice, ...], optional
             The window to read. When no extend is provided, the full variable is read.
         """
         select = (slice(None),) if not window else window
-        if self.is_spatial:
+        if self.is_spatial and self.extra_dims:
+            data = self._load_reduced(window)
+        elif self.is_spatial:
             data = self._obj[*select]
         else:
             data = self._obj[:]
@@ -182,6 +240,21 @@ class NetcdfVariable:
             origin[1] : origin[1] + shape[0],
             origin[0] : origin[0] + shape[1],
         ] = data
+
+    def set_reduce(self, spec: str | dict[str, str | int] | None) -> None:
+        """Set how the non-spatial dimensions of the variable are reduced on load.
+
+        Parameters
+        ----------
+        spec : str | dict[str, str | int] | None
+            A reducer (one of ``max``, ``min``, ``mean``, ``sum`` or ``median``) for
+            all the non-spatial dimensions, or a dictionary with a reducer or an
+            index (negative counts from the end) per dimension. Nodata values are
+            ignored by the reducers. Required when the variable has non-spatial
+            dimensions.
+        """
+        reduce = resolve_reduce(self.name, self._extra_sizes(), spec)
+        self._reduce = reduce or None
 
 
 class ConstantVariable(NetcdfVariable):
@@ -219,6 +292,8 @@ class ConstantVariable(NetcdfVariable):
         obj._obj = None
         obj._data = None
         obj._dims = tuple(dims)
+        obj._spatial_dims = tuple(dims)
+        obj._reduce = None
         obj._name = name
         obj._nodata = None
         obj._shape = tuple(shape)
@@ -363,16 +438,24 @@ class NetcdfReader:
         return iter(self._variables)
 
     def __reduce__(self):
-        # The constant layers are the only state that is not in the file
+        # The constant layers and reductions are the only state that is not in the file
         constants = [
             item for item in self._variables if isinstance(item, ConstantVariable)
         ]
+        reductions = {
+            item.name: item.reduce
+            for item in self._variables
+            if not isinstance(item, ConstantVariable) and item.reduce is not None
+        }
         args = (self.path, self._crs, self._mask, self._nodata)
-        return self.__class__, args, constants
+        return self.__class__, args, (constants, reductions)
 
-    def __setstate__(self, constants: list["ConstantVariable"]):
+    def __setstate__(self, state: tuple[list["ConstantVariable"], dict]):
+        constants, reductions = state
         for item in constants:
             self._add_variable(item)
+        for name, spec in reductions.items():
+            self.variables[name].set_reduce(spec)
 
     def __repr__(self):
         return self.src.__repr__()
@@ -519,6 +602,9 @@ dimensions"
     ) -> None:
         """Load spatial variables into memory."""
         for var in self._variables:
+            # Variables that are not set to be reduced can't be loaded
+            if var.needs_reduce:
+                continue
             _ = var.load(*window)
 
     def add_constant(self, name: str, value: float) -> None:

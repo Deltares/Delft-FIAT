@@ -39,6 +39,25 @@ def test_default_transform(hazard_event_repr: NetcdfReader):
     assert h == 10
 
 
+def test_default_transform_rotated(hazard_event_rotated_data: NetcdfReader):
+    # Call the function for a rotated grid
+    gtf, w, h = default_transform(
+        transform=hazard_event_rotated_data.profile.transform,
+        width=10,
+        height=10,
+        transformer=Transformer.from_crs("EPSG:4326", "EPSG:4326"),
+    )
+
+    # Assert the output, north-up and covering the rotated extent
+    assert gtf[2] == 0.0
+    assert gtf[4] == 0.0
+    bounds = hazard_event_rotated_data.profile.bounds
+    assert gtf[0] == pytest.approx(bounds[0])
+    assert gtf[3] == pytest.approx(bounds[3])
+    assert gtf[0] + gtf[1] * w == pytest.approx(bounds[2], abs=gtf[1])
+    assert gtf[3] + gtf[5] * h == pytest.approx(bounds[1], abs=gtf[1])
+
+
 def test_reproject(tmp_path: Path, hazard_event_repr: NetcdfReader):
     # Assert the current state
     assert get_crs_repr(hazard_event_repr.profile.crs) == "EPSG:4326"
@@ -80,6 +99,30 @@ def test_reproject_no_nodata(tmp_path: Path, hazard_event_path: Path):
     assert np.isfinite(ds.variables["data"].load()).any()
 
 
+def test_reproject_from_rotated(
+    tmp_path: Path,
+    hazard_event_repr: NetcdfReader,
+    hazard_event_rotated_data: NetcdfReader,
+):
+    # Call the function with the rotated grid as source
+    ds = reproject(
+        hazard_event_rotated_data,
+        dst_crs="EPSG:4326",
+        dst_gtf=hazard_event_repr.profile.transform,
+        dst_height=10,
+        dst_width=10,
+        output_dir=tmp_path,
+    )
+
+    # Assert the output, a grid that is not rotated with the nearest values
+    assert not ds.profile.is_rotated
+    np.testing.assert_allclose(
+        ds.variables["data"].load()[2:-2, 2:-2],
+        hazard_event_repr.variables["data"].load()[2:-2, 2:-2],
+        atol=0.7,
+    )
+
+
 def test_reproject_keeps_attributes(tmp_path: Path, hazard_event_repr: NetcdfReader):
     # Call the function
     ds = reproject(hazard_event_repr, dst_crs="EPSG:3857", output_dir=tmp_path)
@@ -115,6 +158,27 @@ def test_reproject_skips_constants(tmp_path: Path, hazard_event_path: Path):
     assert ds.variables["data"].get_attr("type") == "water_depth"
 
 
+def test_reproject_skips_unreduced(tmp_path: Path, hazard_time_path: Path):
+    # Open the dataset, the data variable has dimensions that are not reduced
+    src = NetcdfReader(hazard_time_path)
+
+    # Call the function
+    ds = reproject(src, dst_crs="EPSG:3857", output_dir=tmp_path)
+
+    # Assert the output, the variable that can not be used is not in the new reader
+    assert ds.names == ["plain"]
+
+    # Reduce the dimensions and call the function again
+    src.variables["data"].set_reduce("max")
+    output_dir = Path(tmp_path, "reduced")
+    output_dir.mkdir()
+    ds = reproject(src, dst_crs="EPSG:3857", output_dir=output_dir)
+
+    # Assert the output
+    assert ds.names == ["data", "plain"]
+    assert ds.variables["data"].dims == ("lat", "lon")
+
+
 def test_reproject_resample(tmp_path: Path, hazard_event_repr: NetcdfReader):
     # Assert the current state
     assert get_crs_repr(hazard_event_repr.profile.crs) == "EPSG:4326"
@@ -148,45 +212,6 @@ def test_reproject_resample(tmp_path: Path, hazard_event_repr: NetcdfReader):
     assert ds.profile.shape == (5, 5)
 
 
-def test_transform_bounds(hazard_event_repr: NetcdfReader):
-    # Call the function
-    b = transform_bounds(
-        bounds=hazard_event_repr.profile.bounds,
-        transformer=Transformer.from_crs(
-            hazard_event_repr.profile.crs,
-            "EPSG:3857",
-            always_xy=True,
-        ),
-    )
-
-    # Assert the output
-    np.testing.assert_array_almost_equal(
-        # Last number should match the y-origin of the default transform test
-        b,
-        (0.0, 0.0, 1113195, 1118890),
-        decimal=0,
-    )
-
-
-def test_default_transform_rotated(hazard_event_rotated_data: NetcdfReader):
-    # Call the function for a rotated grid
-    gtf, w, h = default_transform(
-        transform=hazard_event_rotated_data.profile.transform,
-        width=10,
-        height=10,
-        transformer=Transformer.from_crs("EPSG:4326", "EPSG:4326"),
-    )
-
-    # Assert the output, north-up and covering the rotated extent
-    assert gtf[2] == 0.0
-    assert gtf[4] == 0.0
-    bounds = hazard_event_rotated_data.profile.bounds
-    assert gtf[0] == pytest.approx(bounds[0])
-    assert gtf[3] == pytest.approx(bounds[3])
-    assert gtf[0] + gtf[1] * w == pytest.approx(bounds[2], abs=gtf[1])
-    assert gtf[3] + gtf[5] * h == pytest.approx(bounds[1], abs=gtf[1])
-
-
 def test_reproject_to_rotated(
     tmp_path: Path,
     hazard_event_repr: NetcdfReader,
@@ -217,25 +242,21 @@ def test_reproject_to_rotated(
     )
 
 
-def test_reproject_from_rotated(
-    tmp_path: Path,
-    hazard_event_repr: NetcdfReader,
-    hazard_event_rotated_data: NetcdfReader,
-):
-    # Call the function with the rotated grid as source
-    ds = reproject(
-        hazard_event_rotated_data,
-        dst_crs="EPSG:4326",
-        dst_gtf=hazard_event_repr.profile.transform,
-        dst_height=10,
-        dst_width=10,
-        output_dir=tmp_path,
+def test_transform_bounds(hazard_event_repr: NetcdfReader):
+    # Call the function
+    b = transform_bounds(
+        bounds=hazard_event_repr.profile.bounds,
+        transformer=Transformer.from_crs(
+            hazard_event_repr.profile.crs,
+            "EPSG:3857",
+            always_xy=True,
+        ),
     )
 
-    # Assert the output, a grid that is not rotated with the nearest values
-    assert not ds.profile.is_rotated
-    np.testing.assert_allclose(
-        ds.variables["data"].load()[2:-2, 2:-2],
-        hazard_event_repr.variables["data"].load()[2:-2, 2:-2],
-        atol=0.7,
+    # Assert the output
+    np.testing.assert_array_almost_equal(
+        # Last number should match the y-origin of the default transform test
+        b,
+        (0.0, 0.0, 1113195, 1118890),
+        decimal=0,
     )

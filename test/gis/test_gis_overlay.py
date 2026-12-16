@@ -3,6 +3,7 @@ from typing import Callable
 
 import netCDF4 as nc4
 import numpy as np
+import pytest
 
 from fiat.driver import NetcdfReader, fgb
 from fiat.gis.overlay import (
@@ -104,6 +105,23 @@ def test_area_mask_rotated(
     )
 
 
+def test_point_mask(
+    feature_point,
+    hazard_event_data: NetcdfReader,
+):
+    # Call the function
+    geom = feature_point.geometry
+    m, w = point_mask(
+        point=tuple(geom.coords[0]),
+        gtf=hazard_event_data.profile.transform,
+        shape=hazard_event_data.profile.shape_xy,
+    )
+
+    # Assert the output
+    np.testing.assert_array_equal(m, [[1]])
+    np.testing.assert_array_equal(w, [slice(8, 9), slice(1, 2)])
+
+
 def test_point_mask_rotated(
     feature_point,
     hazard_event_rotated_data: NetcdfReader,
@@ -122,23 +140,6 @@ def test_point_mask_rotated(
     # Assert the output, the same cell as without rotation
     assert m.shape == (1, 1)
     assert w == (slice(8, 9), slice(1, 2))
-
-
-def test_point_mask(
-    feature_point,
-    hazard_event_data: NetcdfReader,
-):
-    # Call the function
-    geom = feature_point.geometry
-    m, w = point_mask(
-        point=tuple(geom.coords[0]),
-        gtf=hazard_event_data.profile.transform,
-        shape=hazard_event_data.profile.shape_xy,
-    )
-
-    # Assert the output
-    np.testing.assert_array_equal(m, [[1]])
-    np.testing.assert_array_equal(w, [slice(8, 9), slice(1, 2)])
 
 
 def test_centroid_mask(
@@ -314,6 +315,20 @@ def test_clip_weighted_3(
         [[0.44, 0.44], [0.44, 0.44]],
         decimal=2,
     )
+
+
+def test_clip_weighted_rotated(
+    feature_polygon,
+    hazard_event_rotated_data: NetcdfReader,
+):
+    # Assert the error, weighted clipping is not supported for rotated grids
+    with pytest.raises(NotImplementedError, match="rotated"):
+        clip_weighted(
+            ft=feature_polygon,
+            var=hazard_event_rotated_data[0],
+            gtf=hazard_event_rotated_data.profile.transform,
+            upscale=3,
+        )
 
 
 def test_intersect_cell_true(feature_polygon):

@@ -386,3 +386,34 @@ def test_settings_risk_requires_rp(settings_files: Callable[[str], Path]):
     # Not needed for an event
     data["risk"] = False
     GridSettings.model_validate(data, context=settings.context)
+
+
+def test_settings_variable_reduce():
+    # A reducer, a reducer or index per dimension, or nothing
+    assert HazardVariable(name="a", type="b").reduce is None
+    assert HazardVariable(name="a", type="b", reduce="max").reduce == "max"
+    var = HazardVariable(name="a", type="b", reduce={"time": "mean", "ens": -1})
+    assert var.reduce == {"time": "mean", "ens": -1}
+
+    # The same for exposure layers
+    var = ExposureGridVariable(
+        name="a",
+        type="values",
+        vulnerability="default",
+        reduce="sum",
+    )
+    assert var.reduce == "sum"
+
+
+@pytest.mark.parametrize("reduce", ["foo", {"time": "foo"}])
+def test_settings_variable_reduce_invalid(reduce: str | dict):
+    # Assert the validation error on an invalid reducer
+    with pytest.raises(ValidationError, match="Reducer invalid"):
+        HazardVariable(name="a", type="b", reduce=reduce)
+    with pytest.raises(ValidationError, match="Reducer invalid"):
+        ExposureGridVariable(
+            name="a",
+            type="values",
+            vulnerability="default",
+            reduce=reduce,
+        )

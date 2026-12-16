@@ -6,10 +6,12 @@ from fiat.driver import ConstantVariable, NetcdfReader
 from fiat.error import FIATDataError
 from fiat.model.util import (
     apply_constants,
+    apply_reductions,
     create_1d_chunks,
     create_2d_chunks,
     create_2d_windows,
 )
+from fiat.open import open_grid
 from fiat.settings.hazard import HazardVariable
 from fiat.settings.vulnerability import VulnerabilityVariable
 
@@ -179,3 +181,58 @@ def test_apply_constants_error_closes_reader(
     assert len(opened) == 1
     assert reader.closed
     assert not opened[0].isopen()
+
+
+def test_apply_reductions(hazard_time_path):
+    reader = NetcdfReader(hazard_time_path)
+
+    # Call the function, the constant layer is ignored
+    apply_reductions(
+        reader,
+        [
+            HazardVariable(name="data", type="water_depth", reduce="max"),
+            HazardVariable(name="dur", type="duration", value=3.0),
+        ],
+    )
+
+    # Assert the output, the first cell is nodata everywhere
+    var = reader.variables["data"]
+    assert var.reduce == {"time": "max", "ens": "max"}
+    out = var.load()
+    assert out[0, 0] == -9999.0
+    assert out[2, 2] == 71.0
+    reader.close()
+
+
+def test_apply_reductions_ignores_missing(hazard_time_path):
+    reader = NetcdfReader(hazard_time_path)
+
+    # Call the function, a missing variable is reported by apply_constants
+    apply_reductions(reader, [HazardVariable(name="foo", type="water_depth")])
+
+    # Assert the output
+    assert reader.variables["data"].needs_reduce
+    reader.close()
+
+
+def test_apply_reductions_missing_reduce(hazard_time_path):
+    reader = NetcdfReader(hazard_time_path)
+
+    # A variable with non-spatial dimensions needs a reduction, the reader is closed
+    with pytest.raises(FIATDataError, match="reduce"):
+        apply_reductions(reader, [HazardVariable(name="data", type="water_depth")])
+    assert reader.closed
+
+
+def test_apply_reductions_not_supported(hazard_event_tif_path):
+    # Without a reduction there is nothing to do for a GeoTIFF
+    reader = open_grid(hazard_event_tif_path)
+    apply_reductions(reader, [HazardVariable(name="data", type="water_depth")])
+
+    # A reduction is an error, the reader is closed
+    with pytest.raises(FIATDataError, match="not supported"):
+        apply_reductions(
+            reader,
+            [HazardVariable(name="data", type="water_depth", reduce="max")],
+        )
+    assert reader.closed

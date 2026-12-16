@@ -380,7 +380,7 @@ cdef class GeotiffWriter:
     """
 
     # State and pathing
-    cdef readonly str path
+    cdef readonly object path
     cdef bint _closed
     cdef bint _cog
     cdef object _crs
@@ -438,7 +438,7 @@ cdef class GeotiffWriter:
         overview_complevel=2,
     ):
         # Pathing and type of file
-        self.path = Path(file).as_posix()
+        self.path = Path(file)
         self._closed = False
         self._cog = bool(cog)
         self._crs = crs

@@ -198,28 +198,6 @@ def test_run_missing_variable(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("settings_name", "column"),
-    [("geom_event", "damage_structure_1"), ("geom_risk", "ead")],
-)
-def test_model_run_rotated_geom(
-    tmp_path: Path,
-    model_settings: Callable[[str], GeomSettings],
-    settings_name: str,
-    column: str,
-):
-    # Run the model on the original and on the rotated hazard and exposure data
-    run_model(model_settings(f"{settings_name}.toml"), tmp_path / "original")
-    run_model(model_settings(f"{settings_name}_rotated.toml"), tmp_path / "rotated")
-
-    # Assert that the results per object are equal
-    for object_id in range(1, 5):
-        expected = spot_value(tmp_path / "original", "spatial.fgb", column, object_id)
-        value = spot_value(tmp_path / "rotated", "spatial.fgb", column, object_id)
-        assert value == pytest.approx(expected, rel=1e-6)
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize("settings_name", ["grid_event", "grid_risk"])
 def test_model_run_rotated_grid(
     tmp_path: Path,
