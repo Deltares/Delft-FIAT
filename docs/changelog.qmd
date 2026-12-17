@@ -25,6 +25,7 @@ These are the unreleased changes.
 ### Fixed
 - Numerous fixes
 - Opening netCDF files with variables without `_FillValue` (e.g. SFINCS output) no longer fails
+- The centroid of geometries (`area_method = "centroid"`) is no longer shifted by metres for projected coordinates, and always lies inside the polygon (or on the line)
 
 ### Removed
 - CSV vulnerability files

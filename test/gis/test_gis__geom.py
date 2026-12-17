@@ -1,3 +1,5 @@
+import numpy as np
+
 from fiat.gis import _geom
 
 
@@ -96,8 +98,9 @@ def test_point_on_surface_multipoint(feature_multipoint):
 
 
 def test_point_on_surface_line(feature_linestring):
-    # A line returns its middle vertex
-    assert _geom.point_on_surface(feature_linestring.geometry) == (3.5, 2.5)
+    # A line returns the point halfway along it
+    point = _geom.point_on_surface(feature_linestring.geometry)
+    np.testing.assert_allclose(point, (3.0, 2.0))
 
 
 def test_point_on_surface_concave(feature_polygon_concave):
