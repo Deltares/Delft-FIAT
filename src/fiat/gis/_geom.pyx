@@ -226,8 +226,8 @@ def point_in_geometry(object geom, double x, double y):
     cdef double[::1] xy = _as_xy(geom)
     cdef unsigned int[::1] ends = _as_ends(geom)
     cdef unsigned int[::1] parts = _as_parts(geom)
-    cdef int n_ends = ends.shape[0]
-    cdef int n_parts = parts.shape[0]
+    cdef int n_ends = <int>ends.shape[0]
+    cdef int n_parts = <int>parts.shape[0]
     if n_ends == 0:
         return False
     return bool(_point_in_geom(&xy[0], &ends[0], n_ends,
@@ -268,9 +268,9 @@ def intersect_cell(object geom, double x, double y, double dx, double dy):
     cdef double[::1] xy = _as_xy(geom)
     cdef unsigned int[::1] ends = _as_ends(geom)
     cdef unsigned int[::1] parts = _as_parts(geom)
-    cdef int n_xy = xy.shape[0]
-    cdef int n_ends = ends.shape[0]
-    cdef int n_parts = parts.shape[0]
+    cdef int n_xy = <int>xy.shape[0]
+    cdef int n_ends = <int>ends.shape[0]
+    cdef int n_parts = <int>parts.shape[0]
     cdef int geom_type = geom.type
     if n_xy == 0:
         return False
@@ -484,10 +484,10 @@ def point_on_surface(object geom):
     cdef double[::1] xy = _as_xy(geom)
     cdef unsigned int[::1] ends = _as_ends(geom)
     cdef unsigned int[::1] parts = _as_parts(geom)
-    cdef int n_ends = ends.shape[0]
-    cdef int n_parts = parts.shape[0]
+    cdef int n_ends = <int>ends.shape[0]
+    cdef int n_parts = <int>parts.shape[0]
     cdef int gtype = geom.type
-    cdef int npts = xy.shape[0] // 2
+    cdef int npts = <int>(xy.shape[0] // 2)
     cdef const unsigned int* pends = NULL
     cdef const unsigned int* pparts = NULL
 
