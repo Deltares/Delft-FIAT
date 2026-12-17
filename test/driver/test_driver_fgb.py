@@ -162,6 +162,33 @@ def test_fgb_read_features(exposure_geom_data: FlatGeobufReader):
     assert all(isinstance(ft, Feature) for ft in features)
 
 
+def test_fgb_read_feature_type_from_header(tmp_path: Path):
+    # Features written without their own type (as GDAL does for typed layers)
+    path = Path(tmp_path, "untyped.fgb")
+    writer = FlatGeobufWriter(
+        path.as_posix(), col_names=[], col_types=[], geom_type=0, name="layer"
+    )
+    geom = _square(0.0, 0.0, 1.0, 1.0)
+    writer.add_feature(geom.xy, geom.ends, geom.parts)
+    writer.close()
+    body = Path(writer.body_path).read_bytes()
+    length = 4 + int.from_bytes(body[:4], "little")
+    fgb.finalize(
+        path.as_posix(),
+        writer.body_path,
+        "layer",
+        GT_POLYGON,
+        [],
+        [],
+        [(0.0, 0.0, 1.0, 1.0, 0, length)],
+    )
+
+    # Assert the geometry type is taken from the header
+    with FlatGeobufReader(path.as_posix()) as reader:
+        assert reader.geometry_type == GT_POLYGON
+        assert next(iter(reader)).geometry.type == GT_POLYGON
+
+
 def test_fgb_feature_get_field(exposure_geom_data: FlatGeobufReader):
     # Retrieve a feature
     ft = next(iter(exposure_geom_data))

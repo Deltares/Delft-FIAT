@@ -353,6 +353,9 @@ cdef class FlatGeobufReader:
         """Build a :class:`Feature` from a parsed geometry + raw property blob."""
         cdef Feature ft = Feature.__new__(Feature)
         ft.geometry = _make_geometry(g)
+        # Features omit their type when the header already defines it
+        if ft.geometry.type == 0:
+            ft.geometry.type = self.geometry_type
         # Decode the attribute values, or fill with None when there are none.
         if props.size() > 0:
             ft.values = _decode_properties(

@@ -26,6 +26,7 @@ These are the unreleased changes.
 - Numerous fixes
 - Opening netCDF files with variables without `_FillValue` (e.g. SFINCS output) no longer fails
 - The centroid of geometries (`area_method = "centroid"`) is no longer shifted by metres for projected coordinates, and always lies inside the polygon (or on the line)
+- FlatGeobuf features without their own geometry type (e.g. written by GDAL) now use the layer's type, so `area_method = "area"` includes all cells covered by a polygon instead of only the cells touched by its outline
 
 ### Removed
 - CSV vulnerability files
