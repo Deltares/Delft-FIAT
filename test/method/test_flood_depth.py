@@ -13,6 +13,7 @@ def test_attributes():
     assert depth.NDATASETS == 1
     assert depth.TYPES == ["water_depth"]
     assert depth.AXIS_TYPES == ["water_depth"]
+    assert depth.COLUMNS == ["agl"]
     assert not hasattr(depth, "INDEX")
 
 
@@ -55,8 +56,8 @@ def test_fn_hazard_red():
     np.testing.assert_almost_equal(red_f, 0.75)
 
 
-def test_fn_hazard_high_ref():
-    # Call the function with higher ref
+def test_fn_hazard_high_agl():
+    # Call the function with higher agl
     (dmg,), red_f = fn_hazard(
         (np.array([0, 2.5, 5, 10], dtype=float),),
         2.0,
@@ -68,7 +69,7 @@ def test_fn_hazard_high_ref():
     np.testing.assert_almost_equal(red_f, 0.75)
 
 
-def test_fn_hazard_high_ref_red():
+def test_fn_hazard_high_agl_red():
     # Call the function with different input
     (dmg,), red_f = fn_hazard(
         (np.array([0, 0, 5, 10], dtype=float),),

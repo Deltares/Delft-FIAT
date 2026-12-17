@@ -11,7 +11,7 @@ from fiat.util import DEPTH, FLOOD_LEVEL, LEVEL
 
 __all__ = ["fn_hazard", "fn_impact"]
 
-COLUMNS = ["reference", "elevation"]
+COLUMNS = ["amsl", "agl"]
 NAME = FLOOD_LEVEL
 NDATASETS = 1
 NEW_COLUMNS = [DEPTH]
@@ -21,8 +21,8 @@ AXIS_TYPES = [f"water_{DEPTH}"]
 
 def fn_hazard(
     hazards: tuple[np.ndarray, ...],
-    reference: float,
-    elevation: float,
+    amsl: float,
+    agl: float,
     method: str = "mean",
 ) -> tuple[tuple[float, ...], float]:
     """Calculate the hazard value for flood level hazard.
@@ -31,9 +31,9 @@ def fn_hazard(
     ----------
     hazards : tuple[np.ndarray, ...]
         Raw hazard values, one array (water level).
-    reference : float
+    amsl : float
         Surface elevation reference to the hazard values.
-    elevation : float
+    agl : float
         The elevation of the object relative to the surface.
     method : str, optional
         Chose 'max', 'mean' or 'min' for the maximum, average or minimum value,
@@ -48,8 +48,8 @@ def fn_hazard(
     value, redf = zonal_reduce(
         np.ascontiguousarray(hazards[0], dtype=np.float64),
         ZONAL_CODES[method],
-        reference,
+        amsl,
     )
     if math.isnan(value):
         return (math.nan,), math.nan
-    return (value - elevation,), redf
+    return (value - agl,), redf

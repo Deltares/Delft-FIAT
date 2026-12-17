@@ -1,5 +1,6 @@
 import numpy as np
 
+from fiat.driver import fgb
 from fiat.gis import _geom
 
 
@@ -103,6 +104,16 @@ def test_point_on_surface_line(feature_linestring):
     np.testing.assert_allclose(point, (3.0, 2.0))
 
 
+def test_point_on_surface_multiline():
+    # The second line is the longest: (0 0, 1 0) and (3 0, 6 0)
+    xy = [0.0, 0.0, 1.0, 0.0, 3.0, 0.0, 6.0, 0.0]
+    geom = fgb.make_geometry(fgb.GT_MULTILINESTRING, xy, ends=[2, 4])
+
+    # The point halfway along the longest line is returned
+    point = _geom.point_on_surface(geom)
+    np.testing.assert_allclose(point, (4.5, 0.0))
+
+
 def test_point_on_surface_concave(feature_polygon_concave):
     # Set the geometry, the centroid falls outside the shape
     geom = feature_polygon_concave.geometry
@@ -120,3 +131,25 @@ def test_point_on_surface_hole(feature_polygon_hole):
     point = _geom.point_on_surface(geom)
     assert _geom.point_in_geometry(geom, *point)
     assert not _geom.point_in_geometry(geom, 2.0, 2.0)
+
+
+def test_point_on_surface_multipolygon(feature_multipolygon):
+    # Set the geometry, the centroid falls between the parts
+    geom = feature_multipolygon.geometry
+
+    # The scanline fallback yields a point that is actually inside
+    point = _geom.point_on_surface(geom)
+    assert _geom.point_in_geometry(geom, *point)
+
+
+def test_point_on_surface_multipolygon_weighted():
+    # A square of 4 x 4 and a square of 1 x 1 next to it
+    xy = [
+        0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0, 0.0, 0.0,
+        5.0, 0.0, 6.0, 0.0, 6.0, 1.0, 5.0, 1.0, 5.0, 0.0,
+    ]  # fmt: skip
+    geom = fgb.make_geometry(fgb.GT_MULTIPOLYGON, xy, ends=[5, 10], parts=[1, 2])
+
+    # The centroid is weighted by the area of the parts and lies inside
+    point = _geom.point_on_surface(geom)
+    np.testing.assert_allclose(point, (37.5 / 17, 32.5 / 17))

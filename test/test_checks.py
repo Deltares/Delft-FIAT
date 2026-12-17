@@ -90,7 +90,7 @@ def test_check_exp_columns_fail():
     # Call the function with missing Mandatory column
     with pytest.raises(
         FIATDataError,
-        match=re.escape("Missing mandatory exposure columns: ['elevation']"),
+        match=re.escape("Missing mandatory exposure columns: ['agl']"),
     ):
         check_exp_columns(
             ["object_id"],
@@ -101,7 +101,7 @@ def test_check_exp_columns_fail():
 def test_check_exp_columns_pass():
     # Call the function with all columns there
     check_exp_columns(
-        ["object_id", "elevation"],
+        ["object_id", "agl"],
         mandatory_columns=COLUMNS,
     )
 

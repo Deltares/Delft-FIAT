@@ -99,6 +99,30 @@ def test_reproject_no_nodata(tmp_path: Path, hazard_event_path: Path):
     assert np.isfinite(ds.variables["data"].load()).any()
 
 
+def test_reproject_int_no_nodata(tmp_path: Path, hazard_event_path: Path):
+    # Store the data variable as integers without a _FillValue
+    src = Path(tmp_path, "int_no_fill.nc")
+    with nc4.Dataset(hazard_event_path) as ds_in, nc4.Dataset(src, "w") as ds_out:
+        ds_out.setncatts(ds_in.__dict__)
+        for name, dim in ds_in.dimensions.items():
+            ds_out.createDimension(name, len(dim))
+        for name, var in ds_in.variables.items():
+            attrs = {k: v for k, v in var.__dict__.items() if k != "_FillValue"}
+            dtype = np.int16 if name == "data" else var.dtype
+            new = ds_out.createVariable(name, dtype, var.dimensions)
+            new.setncatts(attrs)
+            new[:] = np.round(var[:]).astype(dtype) if name == "data" else var[:]
+    reader = NetcdfReader(src)
+    assert reader.variables["data"].nodata is None
+
+    # Reprojecting keeps the integer data, without a nodata value
+    ds = reproject(reader, dst_crs="EPSG:3857", output_dir=tmp_path)
+    data = ds.variables["data"].load()
+    assert ds.variables["data"].nodata is None
+    assert data.dtype == np.int16
+    assert data.min() >= 0
+
+
 def test_reproject_from_rotated(
     tmp_path: Path,
     hazard_event_repr: NetcdfReader,

@@ -6,6 +6,7 @@ from fiat.driver import ConstantVariable, NetcdfReader
 from fiat.error import FIATDataError
 from fiat.model.util import (
     apply_constants,
+    apply_nodata,
     apply_reductions,
     create_1d_chunks,
     create_2d_chunks,
@@ -181,6 +182,39 @@ def test_apply_constants_error_closes_reader(
     assert len(opened) == 1
     assert reader.closed
     assert not opened[0].isopen()
+
+
+def test_apply_nodata(hazard_time_path):
+    reader = NetcdfReader(hazard_time_path)
+
+    # Call the function, a constant layer and a missing variable are ignored
+    apply_constants(reader, [HazardVariable(name="dur", type="duration", value=3.0)])
+    apply_nodata(
+        reader,
+        [
+            HazardVariable(name="plain", type="water_depth", nodata=-1.0),
+            HazardVariable(name="data", type="water_depth", nodata=-2.0),
+            HazardVariable(name="dur", type="duration", nodata=-3.0),
+            HazardVariable(name="foo", type="water_depth", nodata=-4.0),
+        ],
+    )
+
+    # Assert the output, the file wins over the setting
+    assert reader.variables["plain"].nodata == -1.0
+    assert reader.variables["data"].nodata == -9999.0
+    assert reader.variables["dur"].nodata is None
+    reader.close()
+
+
+def test_apply_nodata_unset(hazard_time_path):
+    reader = NetcdfReader(hazard_time_path)
+
+    # Call the function without a nodata setting
+    apply_nodata(reader, [HazardVariable(name="plain", type="water_depth")])
+
+    # Assert the output
+    assert reader.variables["plain"].nodata is None
+    reader.close()
 
 
 def test_apply_reductions(hazard_time_path):

@@ -198,6 +198,21 @@ def test_netcdf_read_rotated_fail(hazard_event_rotated_tmp_path: Path):
         NetcdfReader(hazard_event_rotated_tmp_path)
 
 
+def test_netcdf_read_rotated_dims_fail(tmp_path: Path):
+    # Create a dataset with 2D coordinates that have a different dimension order
+    p = Path(tmp_path, "foo.nc")
+    with nc4.Dataset(filename=p, mode="w") as src:
+        src.createDimension(dimname="y", size=3)
+        src.createDimension(dimname="x", size=3)
+        src.createVariable(varname="yc", datatype="f4", dimensions=("y", "x"))
+        src.createVariable(varname="xc", datatype="f4", dimensions=("x", "y"))
+        src.createVariable(varname="data", datatype="f4", dimensions=("y", "x"))
+
+    # Assert the error
+    with pytest.raises(FIATDataError, match="should have the same dimensions"):
+        NetcdfReader(p)
+
+
 def test_netcdf_load(hazard_event_path: Path):
     # Open the dataset
     ds = NetcdfReader(hazard_event_path)
@@ -325,6 +340,10 @@ def test_netcdf_variable_reduce(hazard_time_path: Path):
     assert var.needs_reduce
     ds.load()
     assert var.data is None
+
+    # Loading it directly raises, as there is no reduction to apply
+    with pytest.raises(FIATDataError, match="set 'reduce'"):
+        var.load()
 
     # One reducer for all the dimensions, nodata ignored and kept where all nodata
     var.set_reduce("max")

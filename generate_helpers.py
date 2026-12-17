@@ -20,7 +20,7 @@ ROTATION_CENTER = 5.0
 fields = {
     "object_id": fgb.CT_INT,
     "object_name": fgb.CT_STRING,
-    "elevation": fgb.CT_DOUBLE,
+    "agl": fgb.CT_DOUBLE,
 }
 
 

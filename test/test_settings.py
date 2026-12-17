@@ -391,6 +391,7 @@ def test_settings_risk_requires_rp(settings_files: Callable[[str], Path]):
 def test_settings_variable_reduce():
     # A reducer, a reducer or index per dimension, or nothing
     assert HazardVariable(name="a", type="b").reduce is None
+    assert HazardVariable(name="a", type="b", reduce=None).reduce is None
     assert HazardVariable(name="a", type="b", reduce="max").reduce == "max"
     var = HazardVariable(name="a", type="b", reduce={"time": "mean", "ens": -1})
     assert var.reduce == {"time": "mean", "ens": -1}
