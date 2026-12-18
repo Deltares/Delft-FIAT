@@ -2,7 +2,6 @@
 # distutils: language = c++
 """GeoTIFF/ COG reader."""
 
-import os
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +95,12 @@ cdef class GeotiffBand:
         self._data = data
         return self._data
 
+    # Set methods
+    def set_nodata(self, value):
+        """Set the nodata value of a band that has none in the file."""
+        if self._nodata is None:
+            self._nodata = value
+
     # Get methods
     def get_attr(self, var):
         """Get a per-band metadata attribute by name."""
@@ -116,7 +121,7 @@ cdef class GeotiffReader:
     cdef bytes _data
     cdef const uint8_t* _ptr
     cdef size_t _len
-    cdef readonly str path
+    cdef readonly object path
     cdef bint _closed
 
     # Full-resolution layout.
@@ -144,9 +149,9 @@ cdef class GeotiffReader:
 
     def __cinit__(self, file, crs=None):
         # State and pathing
-        self.path = Path(file).as_posix()
-        if not os.path.isfile(self.path):
-            raise FileNotFoundError(f"{self.path} doesn't exist, can't read")
+        self.path = Path(file)
+        if not self.path.is_file():
+            raise FileNotFoundError(f"{self.path.as_posix()} doesn't exist, can't read")
         self._closed = False
         self._crs = crs
 
@@ -160,7 +165,7 @@ cdef class GeotiffReader:
         # Parse the TIFF structure via the C++ layer
         cdef TiffInfo info
         if parse_tiff(self._ptr, self._len, info) == 0:
-            raise ValueError(f"{self.path} is not a supported TIFF file")
+            raise ValueError(f"{self.path.as_posix()} is not a supported TIFF file")
 
         # Copy the layout, build the spatial profile and the bands
         self._parse_layout(info)
@@ -185,7 +190,17 @@ cdef class GeotiffReader:
         return iter(self._variables)
 
     def __reduce__(self):
-        return self.__class__, (self.path, self._crs)
+        # The nodata values are the only state that is not in the file
+        nodata = {
+            item.name: item.nodata
+            for item in self._variables
+            if item.nodata is not None
+        }
+        return self.__class__, (self.path, self._crs), nodata
+
+    def __setstate__(self, state):
+        for name, value in state.items():
+            self.variables[name].set_nodata(value)
 
     # Private methods
     cdef void _build_bands(self, TiffInfo& info) except *:
@@ -231,7 +246,14 @@ cdef class GeotiffReader:
         elif self._crs is not None:
             crs_wkt = self._crs
 
-        if info.has_pixel_scale and info.has_tiepoint:
+        if info.has_transform:
+            # A full (possibly rotated) affine transform
+            self.profile = GridProfile.from_transform(
+                tuple([info.transform[i] for i in range(6)]),
+                (self._h, self._w),
+                crs_wkt,
+            )
+        elif info.has_pixel_scale and info.has_tiepoint:
             # Derive the geotransform from the pixel scale + tiepoint, then build
             # the cell-centre coordinate arrays the shared profile expects.
             dx = info.pixel_scale[0]

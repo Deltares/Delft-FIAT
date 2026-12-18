@@ -249,6 +249,20 @@ int parse_tiff(const uint8_t* buf, size_t len, TiffInfo& out) {
                 for (uint32_t k = 0; k < 6 && k < it->second.count; ++k)
                     out.tiepoint[k] = entry_f64(it->second, buf, len, be, k);
             }
+            it = tags.find(34264);
+            if (it != tags.end() && it->second.count >= 16) {
+                // Row-major 4x4 matrix; keep the affine 2D part.
+                double m[16];
+                for (uint32_t k = 0; k < 16; ++k)
+                    m[k] = entry_f64(it->second, buf, len, be, k);
+                out.has_transform = 1;
+                out.transform[0] = m[3];  // x0
+                out.transform[1] = m[0];  // a
+                out.transform[2] = m[1];  // b
+                out.transform[3] = m[7];  // y0
+                out.transform[4] = m[4];  // d
+                out.transform[5] = m[5];  // e
+            }
             // GeoKeyDirectory (34735) + GeoAsciiParams (34737).
             std::string ascii;
             auto ait = tags.find(34737);
@@ -514,12 +528,22 @@ std::vector<Field> make_level_fields(const CogSpec& spec, uint32_t w,
     if (spp > 1) addS(338, extrasamples);  // ExtraSamples
     addS(339, sfmt);                       // SampleFormat
     if (with_geo) {
-        if (spec.has_pixel_scale)
-            addD(33550, {spec.pixel_scale[0], spec.pixel_scale[1],
-                         spec.pixel_scale[2]});
-        if (spec.has_tiepoint)
-            addD(33922, {spec.tiepoint[0], spec.tiepoint[1], spec.tiepoint[2],
-                         spec.tiepoint[3], spec.tiepoint[4], spec.tiepoint[5]});
+        if (spec.has_transform) {
+            const double* t = spec.transform;
+            // ModelTransformationTag: row-major 4x4 matrix
+            addD(34264, {t[1], t[2], 0.0, t[0],  // a, b, 0, x0
+                         t[4], t[5], 0.0, t[3],  // d, e, 0, y0
+                         0.0, 0.0, 0.0, 0.0,     // z row
+                         0.0, 0.0, 0.0, 1.0});   // homogeneous row
+        } else {
+            if (spec.has_pixel_scale)
+                addD(33550, {spec.pixel_scale[0], spec.pixel_scale[1],
+                             spec.pixel_scale[2]});
+            if (spec.has_tiepoint)
+                addD(33922,
+                     {spec.tiepoint[0], spec.tiepoint[1], spec.tiepoint[2],
+                      spec.tiepoint[3], spec.tiepoint[4], spec.tiepoint[5]});
+        }
         addS(34735, gkdir);                                // GeoKeyDirectory
         if (!ascii_pool.empty()) addA(34737, ascii_pool);  // GeoAsciiParams
         std::string meta = build_gdal_metadata_xml(spec.meta_items);

@@ -10,6 +10,7 @@ from fiat.driver import (
 from fiat.driver.csv import Table
 from fiat.error import DriverNotFoundError
 from fiat.open import open_csv, open_geom, open_grid
+from fiat.util import NODATA_VALUE
 
 
 def test_open_csv_default(csv_path: Path):
@@ -159,6 +160,22 @@ def test_open_grid_append(hazard_event_tmp_path: Path):
     assert ds.src is not None
     assert ds.size == 1
 
+    ds.close()
+
+
+def test_open_grid_nodata(hazard_time_path: Path, hazard_event_tif_path: Path):
+    # The nodata is a fallback for netcdf variables without a fill value
+    ds = open_grid(hazard_time_path, nodata=-9999.0)
+
+    # Assert the nodata value
+    assert ds.variables["plain"].nodata == -9999.0
+    ds.close()
+
+    # The nodata is ignored for GeoTIFF, which carries its own nodata value
+    ds = open_grid(hazard_event_tif_path, nodata=-1.0)
+
+    # Assert the nodata value
+    assert ds[0].nodata == NODATA_VALUE
     ds.close()
 
 

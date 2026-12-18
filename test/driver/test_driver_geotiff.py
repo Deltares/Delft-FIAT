@@ -178,6 +178,37 @@ def test_geotiff_geotransform(tmp_path: Path):
     r.close()
 
 
+@pytest.mark.parametrize("rotated", [True, False])
+def test_geotiff_geotransform_set(
+    tmp_path: Path,
+    crs_4326: CRS,
+    hazard_event_transform_rotated: tuple,
+    rotated: bool,
+):
+    # Write a grid from a geotransform, with or without rotation
+    gtf = (
+        hazard_event_transform_rotated if rotated else (0.0, 1.0, 0.0, 10.0, 0.0, -1.0)
+    )
+    data = np.arange(12, dtype="f4").reshape(3, 4)
+    w = GeotiffWriter(Path(tmp_path, "foo.tif"))
+    w.set_block_size(16)
+    w.set_transform(gtf, (3, 4))
+    w.set_spatial_ref(crs_4326)
+    w.create_spatial_variable("data")
+    w.variables["data"].set(data, origin=(0, 0))
+    w.close()
+
+    # Read the grid back
+    ds = GeotiffReader(Path(tmp_path, "foo.tif"))
+
+    # Assert the output
+    assert ds.profile.is_rotated == rotated
+    assert ds.profile.shape == (3, 4)
+    np.testing.assert_allclose(ds.profile.transform, gtf)
+    np.testing.assert_array_equal(ds[0].load(), data)
+    ds.close()
+
+
 ## COG structure
 def test_geotiff_cog_overviews_and_header_first(tmp_path: Path):
     # Write a grid large enough to need overviews
@@ -426,6 +457,26 @@ def test_geotiff_reader_pickle_roundtrip(tmp_path: Path):
     # The reader survives a pickle round-trip (for the multiprocessing handoff)
     r2 = pickle.loads(pickle.dumps(r))
     np.testing.assert_array_equal(r2[0].load(), d)
+    r.close()
+    r2.close()
+
+
+def test_geotiff_band_set_nodata_pickle(tmp_path: Path):
+    # A band with a nodata value keeps it, one without takes the fallback
+    p = Path(tmp_path, "nodata.tif")
+    d = np.arange(100, dtype="float32").reshape(10, 10)
+    _write_grid(p, ["a"], d, nodata=None)
+    _write_grid(Path(tmp_path, "filled.tif"), ["a"], d)
+    r = GeotiffReader(str(p))
+    r.variables["a"].set_nodata(-1.0)
+    assert r[0].nodata == -1.0
+    with GeotiffReader(str(Path(tmp_path, "filled.tif"))) as filled:
+        filled[0].set_nodata(-1.0)
+        assert filled[0].nodata == NODATA_VALUE
+
+    # The nodata value survives a pickle round-trip
+    r2 = pickle.loads(pickle.dumps(r))
+    assert r2[0].nodata == -1.0
     r.close()
     r2.close()
 

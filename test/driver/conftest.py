@@ -35,6 +35,14 @@ def hazard_event_tmp_path(tmp_path: Path, hazard_event_path: Path) -> Path:
 
 ## Objects/ data structures
 @pytest.fixture
+def coords_rotated(hazard_event_transform_rotated: tuple) -> tuple:
+    # The 2D cell centre coordinates (x, y) of the rotated hazard event map
+    x0, a, b, y0, d, e = hazard_event_transform_rotated
+    cols, rows = np.meshgrid(np.arange(10) + 0.5, np.arange(10) + 0.5)
+    return x0 + a * cols + b * rows, y0 + d * cols + e * rows
+
+
+@pytest.fixture
 def buffer() -> BytesIO:
     b = BytesIO()
     b.write(

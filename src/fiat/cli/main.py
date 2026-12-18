@@ -95,11 +95,11 @@ def run(args):
     logger.info(f"Delft-Fiat version: {__version__}")
 
     # Kickstart the model
-    model = _models[settings.type](settings)
+    model = run_log(_models[settings.type], logger, settings)
     if args.profile is not None:
         run_profiler(model.run, profile=args.profile, settings=settings, logger=logger)
     else:
-        run_log(model.run, logger=logger)
+        run_log(model.run, logger)
 
 
 ## Constructing the arguments parser for FIAT.

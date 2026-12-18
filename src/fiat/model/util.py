@@ -4,10 +4,10 @@ import math
 from itertools import product
 from typing import Generator, Sequence
 
-from fiat.driver import ConstantVariable, NetcdfReader
+from fiat.driver import ConstantVariable, NetcdfReader, NetcdfVariable
 from fiat.error import FIATDataError
-from fiat.settings.variables import Variable
-from fiat.util import VALUE
+from fiat.settings.variables import GridVariable, Variable
+from fiat.util import REDUCE, VALUE
 
 GEOM_DEFAULT_CHUNK = 50000
 
@@ -59,6 +59,73 @@ value"
 defined by a value"
                 )
             reader.add_constant(item.name, value)
+    except BaseException:
+        reader.close()
+        raise
+
+
+def apply_nodata(
+    reader: NetcdfReader,
+    variables: Sequence[GridVariable],
+) -> None:
+    """Set the nodata value of the listed variables.
+
+    The value only applies to variables that have no nodata value in the file.
+    Listed variables that are not in the reader (e.g. missing ones, those are
+    reported by `apply_constants`) and constant layers are ignored.
+
+    Parameters
+    ----------
+    reader : NetcdfReader
+        The reader of the dataset.
+    variables : Sequence[GridVariable]
+        The settings of the variables of the dataset.
+    """
+    for item in variables:
+        var = reader.variables.get(item.name)
+        if item.nodata is None or var is None or isinstance(var, ConstantVariable):
+            continue
+        var.set_nodata(item.nodata)
+
+
+def _set_reduce(
+    reader: NetcdfReader,
+    var: NetcdfVariable,
+    item: GridVariable,
+) -> None:
+    """Set the reduction of one variable."""
+    if hasattr(var, "set_reduce"):
+        var.set_reduce(item.reduce)
+    # E.g. GeoTIFF bands have no non-spatial dimensions
+    elif item.reduce is not None:
+        raise FIATDataError(
+            f"'{reader.path.name}': '{REDUCE}' is not supported for '{item.name}'"
+        )
+
+
+def apply_reductions(
+    reader: NetcdfReader,
+    variables: Sequence[GridVariable],
+) -> None:
+    """Set the reduction of the non-spatial dimensions of the listed variables.
+
+    Listed variables that are not in the reader (e.g. missing ones, those are
+    reported by `apply_constants`) and constant layers are ignored. A listed
+    variable with non-spatial dimensions needs a reduction. The reader is closed
+    when this fails.
+
+    Parameters
+    ----------
+    reader : NetcdfReader
+        The reader of the dataset.
+    variables : Sequence[GridVariable]
+        The settings of the variables of the dataset.
+    """
+    try:
+        for item in variables:
+            var = reader.variables.get(item.name)
+            if var is not None and not isinstance(var, ConstantVariable):
+                _set_reduce(reader, var, item)
     except BaseException:
         reader.close()
         raise
