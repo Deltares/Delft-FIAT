@@ -61,6 +61,25 @@ value = 3.0
 - `type`: the hazard type of the band (required).
 - `rp`: the return period of the band (required for every band in risk calculations).
 - `value`: a constant value, see [uniform layers](#uniform-layers).
+- `reduce`: how to reduce the non-spatial dimensions of the band, see [reducing dimensions](#reducing-dimensions).
+
+### Reducing dimensions
+A band (variable) of a netCDF file can have dimensions besides the spatial ones, e.g. the `timemax` dimension of `zsmax(timemax, n, m)` in SFINCS output. FIAT calculates with 2D grids, so these dimensions have to be reduced. FIAT stops with an error when a used band has such a dimension and no `reduce` entry. The reduction is applied when the data is read, so only the data that is needed is loaded. It also applies to [grid exposure](exposure/grid.qmd) layers.
+
+```toml
+[[hazard.variables]]
+name = "zsmax"
+type = "water_level"
+reduce = "max"                  # reduce all non-spatial dimensions with the maximum
+
+[[hazard.variables]]
+name = "zvolmax"
+type = "water_level"
+reduce = { timemax = 3 }        # per dimension: take index 3 (negative counts from the end)
+```
+
+- A reducer is one of `max`, `min`, `mean`, `sum` or `median`. Nodata cells are ignored; a cell that is nodata everywhere stays nodata.
+- A table sets a reducer or an index per dimension, e.g. `{ time = "max", ens = 0 }`. Every non-spatial dimension of the band has to be in it.
 
 ### Uniform layers
 A `[[hazard.variables]]` entry with a `value` defines a uniform layer: a band that is not in the file and has the same (constant) value over the whole grid, e.g. a flood duration of 3 days. The `name` must be a **new** variable (not present in the file) and, like every entry, must have a `type`. Otherwise FIAT stops with an error when reading the hazard data.

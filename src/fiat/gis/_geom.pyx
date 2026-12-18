@@ -16,6 +16,7 @@ point (a replacement for ``OGRGeometry::PointOnSurface``).
 import numpy as np
 
 cimport numpy as cnp
+from libc.math cimport fabs, hypot
 
 cnp.import_array()
 
@@ -225,8 +226,8 @@ def point_in_geometry(object geom, double x, double y):
     cdef double[::1] xy = _as_xy(geom)
     cdef unsigned int[::1] ends = _as_ends(geom)
     cdef unsigned int[::1] parts = _as_parts(geom)
-    cdef int n_ends = ends.shape[0]
-    cdef int n_parts = parts.shape[0]
+    cdef int n_ends = <int>ends.shape[0]
+    cdef int n_parts = <int>parts.shape[0]
     if n_ends == 0:
         return False
     return bool(_point_in_geom(&xy[0], &ends[0], n_ends,
@@ -267,9 +268,9 @@ def intersect_cell(object geom, double x, double y, double dx, double dy):
     cdef double[::1] xy = _as_xy(geom)
     cdef unsigned int[::1] ends = _as_ends(geom)
     cdef unsigned int[::1] parts = _as_parts(geom)
-    cdef int n_xy = xy.shape[0]
-    cdef int n_ends = ends.shape[0]
-    cdef int n_parts = parts.shape[0]
+    cdef int n_xy = <int>xy.shape[0]
+    cdef int n_ends = <int>ends.shape[0]
+    cdef int n_parts = <int>parts.shape[0]
     cdef int geom_type = geom.type
     if n_xy == 0:
         return False
@@ -279,12 +280,196 @@ def intersect_cell(object geom, double x, double y, double dx, double dy):
                                 n_parts, geom_type, minx, miny, maxx, maxy))
 
 
-def point_on_surface(object geom):
-    """Return a representative interior point ``(x, y)`` of a polygon geometry.
+cdef inline int _start(const unsigned int* ends, int r) noexcept nogil:
+    """Return the first coordinate pair of ring/line ``r`` (``ends`` is cumulative)."""
+    return ends[r - 1] if r > 0 else 0
 
-    Mirrors ``OGRGeometry::PointOnSurface``: tries the exterior-ring centroid and,
-    if that falls outside (e.g. concave shapes or holes), falls back to the
-    midpoint of the widest interior span of a horizontal scanline.
+
+cdef list _scan_crossings(const double* xy, const unsigned int* ends, int n_ends,
+                          double c, bint horizontal):
+    """Return the sorted crossings of all rings with the line ``y = c`` (or ``x = c``).
+
+    The crossings are the x-values (or y-values) at which the line enters/leaves.
+    """
+    cdef list ts = []
+    cdef int a = 1 if horizontal else 0  # The coordinate that is compared to c
+    cdef int b = 1 - a
+    cdef int r, i, j, end
+    cdef double a0, a1, b0, b1
+    for r in range(n_ends):
+        end = ends[r]
+        j = end - 1
+        for i in range(_start(ends, r), end):
+            a0 = xy[2 * i + a]
+            a1 = xy[2 * j + a]
+            if (a0 > c) != (a1 > c):
+                b0 = xy[2 * i + b]
+                b1 = xy[2 * j + b]
+                ts.append((b1 - b0) * (c - a0) / (a1 - a0) + b0)
+            j = i
+    ts.sort()
+    return ts
+
+
+cdef list _span_points(const double* xy, const unsigned int* ends, int n_ends,
+                       double c, bint horizontal, double cx, double cy):
+    """Return the midpoints of the interior spans of a scanline.
+
+    Every item is sortable as ``(squared distance to (cx, cy), -width, x, y)``.
+    Pairing the crossings leaves the holes out of the spans.
+    """
+    cdef list ts = _scan_crossings(xy, ends, n_ends, c, horizontal)
+    cdef list points = []
+    cdef double mid, width, x, y
+    cdef Py_ssize_t k
+    for k in range(0, len(ts) - 1, 2):
+        mid = 0.5 * (ts[k] + ts[k + 1])
+        width = ts[k + 1] - ts[k]
+        x, y = (mid, c) if horizontal else (c, mid)
+        if width > 0.0:
+            points.append(((x - cx) ** 2 + (y - cy) ** 2, -width, x, y))
+    return points
+
+
+cdef object _closest_interior(const double* xy, const unsigned int* ends, int n_ends,
+                              const unsigned int* parts, int n_parts,
+                              double cx, double cy, double sx, double sy):
+    """Return the interior span midpoint closest to ``(cx, cy)``, or ``None``.
+
+    The spans are those of the horizontal and vertical scanline through ``(sx, sy)``.
+    """
+    cdef list points = (
+        _span_points(xy, ends, n_ends, sy, True, cx, cy)
+        + _span_points(xy, ends, n_ends, sx, False, cx, cy)
+    )
+    cdef double x, y
+    points.sort()
+    for _, _, x, y in points:
+        if _point_in_geom(xy, ends, n_ends, parts, n_parts, x, y):
+            return (x, y)
+    return None
+
+
+cdef void _ring_moments(const double* xy, int start, int end, double ox, double oy,
+                        double* a2, double* mx, double* my) noexcept nogil:
+    """Set twice the signed area and the (unscaled) first moments of a ring.
+
+    The coordinates are translated to ``(ox, oy)`` first: summing products of raw
+    projected coordinates (~1e6 m) loses metres of accuracy to cancellation.
+    """
+    cdef int i, j = end - 1
+    cdef double cross, xi, yi, xj, yj
+    a2[0] = mx[0] = my[0] = 0.0
+    for i in range(start, end):
+        xi = xy[2 * i] - ox
+        yi = xy[2 * i + 1] - oy
+        xj = xy[2 * j] - ox
+        yj = xy[2 * j + 1] - oy
+        cross = xj * yi - xi * yj
+        a2[0] += cross
+        mx[0] += (xj + xi) * cross
+        my[0] += (yj + yi) * cross
+        j = i
+
+
+cdef double _area_centroid(const double* xy, const unsigned int* ends, int n_ends,
+                           const unsigned int* parts, int n_parts,
+                           double ox, double oy,
+                           double* cx, double* cy) noexcept nogil:
+    """Set the area-weighted centroid of a (multi)polygon and return its area.
+
+    Exterior rings add and holes subtract, over every part of a multipolygon.
+    The area is ``0`` for a degenerate polygon (the centroid is then ``(ox, oy)``).
+    """
+    cdef int p, r, r0, r1
+    cdef double a2 = 0.0, mx = 0.0, my = 0.0, w, total = 0.0, sx = 0.0, sy = 0.0
+    for p in range(max(n_parts, 1)):
+        r0 = _start(parts, p) if n_parts else 0
+        r1 = parts[p] if n_parts else n_ends
+        for r in range(r0, r1):
+            _ring_moments(xy, _start(ends, r), ends[r], ox, oy, &a2, &mx, &my)
+            if a2 == 0.0:
+                continue
+            # The first ring of a polygon is the exterior, the others are holes
+            w = 0.5 * fabs(a2) * (1.0 if r == r0 else -1.0)
+            total += w
+            sx += w * mx / (3.0 * a2)
+            sy += w * my / (3.0 * a2)
+    if total <= 0.0:
+        cx[0] = ox
+        cy[0] = oy
+        return 0.0
+    cx[0] = ox + sx / total
+    cy[0] = oy + sy / total
+    return total
+
+
+cdef tuple _polygon_point(const double* xy, const unsigned int* ends, int n_ends,
+                          const unsigned int* parts, int n_parts):
+    """Return the centroid of a (multi)polygon, or else the closest interior point.
+
+    The point is only on the boundary for a polygon without interior.
+    """
+    cdef double cx = 0.0, cy = 0.0, sx, sy
+    cdef double area = _area_centroid(
+        xy, ends, n_ends, parts, n_parts, xy[0], xy[1], &cx, &cy
+    )
+    if area > 0.0 and _point_in_geom(xy, ends, n_ends, parts, n_parts, cx, cy):
+        return (cx, cy)
+    # Scanlines through the centroid first, then through the first vertex
+    for sx, sy in ((cx, cy), (xy[0], xy[1])):
+        point = _closest_interior(xy, ends, n_ends, parts, n_parts, cx, cy, sx, sy)
+        if point is not None:
+            return point
+    return (xy[0], xy[1])
+
+
+cdef double _path_length(const double* xy, int start, int end) noexcept nogil:
+    """Return the length of the path through the coordinate pairs ``[start, end)``."""
+    cdef int i
+    cdef double length = 0.0
+    for i in range(start, end - 1):
+        length += hypot(xy[2 * i + 2] - xy[2 * i], xy[2 * i + 3] - xy[2 * i + 1])
+    return length
+
+
+cdef tuple _point_along(const double* xy, int start, int end, double dist):
+    """Return the point ``dist`` along the path through ``[start, end)``."""
+    cdef int i
+    cdef double dx, dy, seg
+    for i in range(start, end - 1):
+        dx = xy[2 * i + 2] - xy[2 * i]
+        dy = xy[2 * i + 3] - xy[2 * i + 1]
+        seg = hypot(dx, dy)
+        if seg > 0.0 and dist <= seg:
+            return (xy[2 * i] + dx * dist / seg, xy[2 * i + 1] + dy * dist / seg)
+        dist -= seg
+    return (xy[2 * (end - 1)], xy[2 * (end - 1) + 1])
+
+
+cdef tuple _line_midpoint(const double* xy, const unsigned int* ends, int n_ends,
+                          int npts):
+    """Return the point halfway along the longest line, which lies on the line."""
+    cdef int r, start = 0, end = npts, s, e
+    cdef double length, longest = -1.0
+    for r in range(max(n_ends, 1)):
+        s = _start(ends, r) if n_ends else 0
+        e = ends[r] if n_ends else npts
+        length = _path_length(xy, s, e)
+        if length > longest:
+            longest, start, end = length, s, e
+    return _point_along(xy, start, end, 0.5 * longest)
+
+
+def point_on_surface(object geom):
+    """Return a representative point ``(x, y)`` inside a polygon or on a line.
+
+    - Polygons: the area centroid (holes subtracted, all parts of a multipolygon
+      weighted) when it lies inside the polygon. Otherwise (e.g. concave shapes)
+      the interior point closest to that centroid, taken from the midpoints of the
+      interior spans of a horizontal and a vertical scanline through it.
+    - Lines: the point halfway along the longest line.
+    - Points: the first coordinate.
 
     Parameters
     ----------
@@ -299,13 +484,12 @@ def point_on_surface(object geom):
     cdef double[::1] xy = _as_xy(geom)
     cdef unsigned int[::1] ends = _as_ends(geom)
     cdef unsigned int[::1] parts = _as_parts(geom)
-    cdef int n_ends = ends.shape[0]
-    cdef int n_parts = parts.shape[0]
+    cdef int n_ends = <int>ends.shape[0]
+    cdef int n_parts = <int>parts.shape[0]
     cdef int gtype = geom.type
-    cdef int i, r, seg_start, seg_end, j, n0
-    cdef double area = 0.0, cxs = 0.0, cys = 0.0, cross
-    cdef double xi, yi, xj, yj
-    cdef int npts = xy.shape[0] // 2
+    cdef int npts = <int>(xy.shape[0] // 2)
+    cdef const unsigned int* pends = NULL
+    cdef const unsigned int* pparts = NULL
 
     if npts == 0:
         return (0.0, 0.0)
@@ -314,61 +498,16 @@ def point_on_surface(object geom):
     if gtype == 1 or gtype == 4:
         return (xy[0], xy[1])
 
-    # Line geometries: return the middle vertex.
-    if gtype == 2 or gtype == 5:
-        return (xy[2 * (npts // 2)], xy[2 * (npts // 2) + 1])
+    if n_ends:
+        pends = &ends[0]
+    if n_parts:
+        pparts = &parts[0]
 
-    if n_ends == 0 or xy.shape[0] < 2:
+    # Line geometries: return the point halfway along the longest line.
+    if gtype == 2 or gtype == 5:
+        return _line_midpoint(&xy[0], pends, n_ends, npts)
+
+    if n_ends == 0 or npts < 2:
         return (xy[0], xy[1])
 
-    # Shoelace centroid of the exterior ring (ring 0).
-    n0 = ends[0]
-    j = n0 - 1
-    for i in range(0, n0):
-        xi = xy[2 * i]
-        yi = xy[2 * i + 1]
-        xj = xy[2 * j]
-        yj = xy[2 * j + 1]
-        cross = xj * yi - xi * yj
-        area += cross
-        cxs += (xj + xi) * cross
-        cys += (yj + yi) * cross
-        j = i
-
-    cdef double cx, cy
-    if area != 0.0:
-        cx = cxs / (3.0 * area)
-        cy = cys / (3.0 * area)
-    else:
-        cx = xy[0]
-        cy = xy[1]
-
-    if _point_in_geom(&xy[0], &ends[0], n_ends,
-                      &parts[0] if n_parts else <unsigned int*>0,
-                      n_parts, cx, cy):
-        return (cx, cy)
-
-    # Scanline fallback at y = cy: collect x-crossings across every ring.
-    cdef list xs = []
-    for r in range(n_ends):
-        seg_start = ends[r - 1] if r > 0 else 0
-        seg_end = ends[r]
-        j = seg_end - 1
-        for i in range(seg_start, seg_end):
-            xi = xy[2 * i]
-            yi = xy[2 * i + 1]
-            xj = xy[2 * j]
-            yj = xy[2 * j + 1]
-            if (yi > cy) != (yj > cy):
-                xs.append((xj - xi) * (cy - yi) / (yj - yi) + xi)
-            j = i
-    if not xs:
-        return (cx, cy)
-    xs.sort()
-    cdef double best = -1.0, bx = cx
-    cdef Py_ssize_t k
-    for k in range(0, len(xs) - 1, 2):
-        if xs[k + 1] - xs[k] > best:
-            best = xs[k + 1] - xs[k]
-            bx = 0.5 * (xs[k] + xs[k + 1])
-    return (bx, cy)
+    return _polygon_point(&xy[0], pends, n_ends, pparts, n_parts)

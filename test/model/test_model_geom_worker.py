@@ -507,16 +507,20 @@ def test_worker_depth_values(
     np.testing.assert_almost_equal(out.get_field("total_damage_1"), 760, decimal=0)
 
 
+@pytest.mark.parametrize("rotated", [False, True])
 @pytest.mark.parametrize("chunk", [(1, 1), (2, 2), (3, 3), (4, 4), (1, 2), (3, 4)])
 def test_worker_chunk_window(
     tmp_path: Path,
     open_reader: Callable[..., NetcdfReader],
     hazard_event_path: Path,
+    hazard_event_rotated_path: Path,
     run_meta: RunMeta,
     hazard_meta_run: HazardMeta,
     exposure_geom_data: FlatGeobufReader,
+    exposure_geom_rotated_data: FlatGeobufReader,
     exposure_geom_meta_run: ExposureGeomMeta,
     chunk: tuple[int, int],
+    rotated: bool,
 ):
     # The results per feature with the whole hazard grid loaded
     hazard = open_reader(hazard_event_path)
@@ -537,6 +541,12 @@ def test_worker_chunk_window(
         )
         expected[ft.get_field("object_id")] = out_array
 
+    # The worker gets the same data, rotated or not
+    exposure = exposure_geom_data
+    if rotated:
+        hazard = open_reader(hazard_event_rotated_path)
+        exposure = exposure_geom_rotated_data
+
     # Setup the worker globals (lock + pipeline queue)
     ctx = get_context("spawn")
     queue = ctx.Queue(maxsize=100)
@@ -549,12 +559,12 @@ def test_worker_chunk_window(
         run_meta=run_meta,
         hazard=hazard,
         hazard_meta=hazard_meta_run,
-        exposure=exposure_geom_data,
+        exposure=exposure,
         exposure_meta=exposure_geom_meta_run,
         chunk=chunk,
     )
     key, records = queue.get(timeout=10)
-    _finalize(key, records, exposure_geom_data, exposure_geom_meta_run.new)
+    _finalize(key, records, exposure, exposure_geom_meta_run.new)
 
     # Assert the loaded window is smaller than the grid
     assert hazard[0][:].size < np.prod(hazard.profile.shape)

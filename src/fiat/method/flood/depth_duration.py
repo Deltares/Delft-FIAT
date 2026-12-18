@@ -17,7 +17,7 @@ _REDUCERS: dict[str, Callable[[np.ndarray], float]] = {
     "min": np.min,
 }
 
-COLUMNS = ["elevation"]
+COLUMNS = ["agl"]
 NAME = FLOOD_DEPTH_DURATION
 NDATASETS = 2
 NEW_COLUMNS = [DEPTH, DURATION]
@@ -27,7 +27,7 @@ AXIS_TYPES = TYPES
 
 def fn_hazard(
     hazards: tuple[np.ndarray, ...],
-    elevation: float,
+    agl: float,
     method: str = "mean",
 ) -> tuple[tuple[float, ...], float]:
     """Calculate the hazard values for flood depth and duration hazard.
@@ -36,7 +36,7 @@ def fn_hazard(
     ----------
     hazards : tuple[np.ndarray, ...]
         Raw hazard values, two arrays (water depth and flood duration).
-    elevation : float
+    agl : float
         Elevation of the object relative to the surface.
     method : str, optional
         Chose 'max', 'mean' or 'min' for the maximum, average or minimum value,
@@ -56,7 +56,7 @@ def fn_hazard(
     # Reduce the duration over the wet pixels, zero durations included.
     durations = np.asarray(hazards[1], dtype=np.float64)[depths > 0.0]
     duration = float(_REDUCERS[method](durations))
-    return (depth - elevation, duration), redf
+    return (depth - agl, duration), redf
 
 
 def fn_impact(

@@ -15,7 +15,7 @@ from fiat.check import (
 from fiat.driver import NetcdfReader
 from fiat.gis import grid
 from fiat.log import spawn_logger
-from fiat.model.util import apply_constants
+from fiat.model.util import apply_constants, apply_nodata, apply_reductions
 from fiat.open import open_grid
 from fiat.settings import GeomSettings, GridSettings
 from fiat.util import (
@@ -159,6 +159,9 @@ class BaseModel(metaclass=ABCMeta):
         # Get the kwargs from the model settings
         kwargs = self.settings.hazard.settings.model_dump(exclude_none=True)
         data = open_grid(file, **kwargs)
+        # Set the nodata and reduce the non-spatial dimensions, before any reprojection
+        apply_nodata(data, self.settings.hazard.variables)
+        apply_reductions(data, self.settings.hazard.variables)
 
         # checks
         logger.info("Executing hazard checks...")

@@ -10,6 +10,7 @@ from fiat.driver.netcdf import NetcdfVariable
 from fiat.gis import _geom
 from fiat.gis.geom import point_in_geom
 from fiat.gis.util import pixel2world, world2pixel
+from fiat.util import is_rotated
 
 
 def intersect_cell(
@@ -63,21 +64,23 @@ def area_mask(
     # Get the geometry information form the feature
     ow, oh = shape
 
-    # Extract information
-    dx = gtf[1]
-    dy = gtf[5]
+    # Extract information, the window is the extent of the envelope in pixel space
     minx, miny, maxx, maxy = geom.envelope()
-    ulx, uly = world2pixel(gtf, minx, maxy)
-    ulxn = min(max(0, ulx), ow - 1)
-    ulyn = min(max(0, uly), oh - 1)
-    lrx, lry = world2pixel(gtf, maxx, miny)
-    lrxn = min(max(0, lrx), ow - 1)
-    lryn = min(max(0, lry), oh - 1)
-    plx, ply = pixel2world(gtf, ulx, uly)
-    px_w = max(int(lrx - ulx) + 1 - abs(lrxn - lrx) - abs(ulxn - ulx), 0)
-    px_h = max(int(lry - uly) + 1 - abs(lryn - lry) - abs(ulyn - uly), 0)
+    corners = [world2pixel(gtf, x, y) for x in (minx, maxx) for y in (miny, maxy)]
+    col0 = min(c[0] for c in corners)
+    col1 = max(c[0] for c in corners)
+    row0 = min(c[1] for c in corners)
+    row1 = max(c[1] for c in corners)
+    col0n = min(max(0, col0), ow - 1)
+    row0n = min(max(0, row0), oh - 1)
+    col1n = min(max(0, col1), ow - 1)
+    row1n = min(max(0, row1), oh - 1)
+    px_w = max(int(col1 - col0) + 1 - abs(col1n - col1) - abs(col0n - col0), 0)
+    px_h = max(int(row1 - row0) + 1 - abs(row1n - row1) - abs(row0n - row0), 0)
+    plx, ply = pixel2world(gtf, col0n, row0n)
+    window_gtf = (plx, gtf[1], gtf[2], ply, gtf[4], gtf[5])
 
-    window = slice(ulyn, ulyn + px_h), slice(ulxn, ulxn + px_w)
+    window = slice(row0n, row0n + px_h), slice(col0n, col0n + px_w)
 
     # Rasterise the footprint of the geometry over the window in C.
     xy = np.ascontiguousarray(geom.xy, dtype=np.float64)
@@ -86,7 +89,7 @@ def area_mask(
         # Single implicit ring/line spanning all coordinate pairs.
         ends = np.array([xy.shape[0] // 2], dtype=np.uint32)
     is_areal = 1 if geom.type in (GT_POLYGON, GT_MULTIPOLYGON) else 0
-    mask = cell_mask(xy, ends, is_areal, plx, ply, dx, dy, px_w, px_h)
+    mask = cell_mask(xy, ends, is_areal, window_gtf, px_w, px_h)
 
     return mask, window
 
@@ -238,6 +241,9 @@ cells that are touched by the feature.
     - [clip](/api/overlay/clip.qmd)
     """
     geom = ft.geometry
+
+    if is_rotated(gtf):
+        raise NotImplementedError("Weighted clipping does not support rotated grids")
 
     # Extract information
     dx = gtf[1]

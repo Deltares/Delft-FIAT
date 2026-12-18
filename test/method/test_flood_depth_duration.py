@@ -14,7 +14,7 @@ def test_attributes():
     assert depth_duration.NDATASETS == 2
     assert depth_duration.TYPES == ["water_depth", "duration"]
     assert depth_duration.AXIS_TYPES == ["water_depth", "duration"]
-    assert depth_duration.COLUMNS == ["elevation"]
+    assert depth_duration.COLUMNS == ["agl"]
     assert depth_duration.NEW_COLUMNS == [DEPTH, DURATION]
 
 

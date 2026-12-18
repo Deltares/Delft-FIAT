@@ -13,15 +13,16 @@ from fiat.gis import _geom
 def point_in_geom(
     geometry: Geometry,
 ) -> tuple:
-    """Create a representative interior point within a geometry.
+    """Create a representative point within a polygon or on a line.
 
-    A GDAL-free replacement for ``OGRGeometry::PointOnSurface``. Keep in mind it can
-    differ a bit from the true centroid for concave shapes.
+    The area centroid (holes subtracted) is used when it lies inside the polygon.
+    For e.g. concave shapes this is the interior point closest to the centroid.
+    For lines it is the point halfway along the (longest) line.
 
     Parameters
     ----------
     geometry : Geometry
-        The geometry (polygon) in which to create the point.
+        The geometry (polygon or line) for which to create the point.
 
     Returns
     -------

@@ -209,6 +209,9 @@ preview = ["pixi-build"]
 ## The different tasks of this workspace
 # First general tasks
 [tool.pixi.tasks]
+# Build the extensions
+build-ext = { cmd = ["python", "setup.py", "build_ext"] }
+
 # Clean up (some of) the temporary files
 clean = { depends-on = [
     "clean-bin",

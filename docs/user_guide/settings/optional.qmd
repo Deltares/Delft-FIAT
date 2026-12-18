@@ -18,7 +18,7 @@ Here we provide an overview of all optional/ non essential settings that the use
 | **[hazard.settings]**                         |             |               |
 | [crs](#hazard)                                | string      | -             |
 | **[[hazard.variables]]**                      |             |               |
-| [name, type, rp, value](#hazard.variables)    |             | -             |
+| [name, type, rp, value, nodata, reduce](#hazard.variables) |   | -             |
 | **[[exposure]]** (geom)                       |             |               |
 | **[exposure.variables]** (geom)               |             |               |
 | [area_method](#exposure-geom)                 | string      | centroid      |
@@ -31,7 +31,7 @@ Here we provide an overview of all optional/ non essential settings that the use
 | **[exposure.settings]** (grid)                |             |               |
 | [crs](#exposure-grid)                         | string      | -             |
 | **[[exposure.variables]]** (grid)             |             |               |
-| [name, type, vulnerability, fn_curve, values, value](#exposure.variables) | | - |
+| [name, type, vulnerability, fn_curve, values, value, nodata, reduce](#exposure.variables) | | - |
 | **[[vulnerability.variables]]**               |             |               |
 | [name, method, types](#vulnerability.variables) |           | -             |
 : Settings.toml input (optional fields) {#tbl-toml .hover}
@@ -67,6 +67,8 @@ The variables of the input data (vulnerability datasets, hazard bands and gridde
 - `type`: The hazard type, e.g. 'water_depth' or 'duration' (required).
 - `rp`: The return period of the band (required for every band when `risk` is true).
 - `value`: Constant value of a uniform layer that is not in the file.
+- `nodata`: Nodata value of the band, used when the band has none in the file (the file wins).
+- `reduce`: How to reduce the non-spatial dimensions (e.g. time) of the band, see [reducing dimensions](../data/hazard.qmd#reducing-dimensions).
 
 See [hazard data](../data/hazard.qmd#settings).
 
@@ -80,6 +82,8 @@ Only for the grid model.
 - `fn_curve`: The curve id looked up in the linked vulnerability dataset(s) (required for type 'default').
 - `values`: The category-value variables of a categorized layer.
 - `value`: Constant value of a uniform layer that is not in the file.
+- `nodata`: Nodata value of the layer, used when the layer has none in the file (the file wins).
+- `reduce`: How to reduce the non-spatial dimensions (e.g. time) of the layer, see [reducing dimensions](../data/hazard.qmd#reducing-dimensions).
 
 See [grid exposure data](../data/exposure/grid.qmd#settings).
 

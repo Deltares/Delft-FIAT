@@ -125,8 +125,8 @@ class GeomModel(BaseModel):
             if not check_vs_crs(self.crs, data.profile.crs):
                 logger.warning(
                     f"Spatial reference of '{file.name}' \
-    ('{get_crs_repr(data.profile.crs)}') does not match \
-    the model spatial reference ('{get_crs_repr(self.crs)}')"
+('{get_crs_repr(data.profile.crs)}') does not match \
+the model spatial reference ('{get_crs_repr(self.crs)}')"
                 )
                 logger.info(f"Reprojecting '{file.name}' to '{get_crs_repr(self.crs)}'")
                 data = geom.reproject(data, self.crs.to_wkt())
@@ -247,7 +247,6 @@ class GeomModel(BaseModel):
             )
             _e = time.time() - _s
             logger.info(f"Elapsed time: {round(_e, 2)} seconds")
-
         except BaseException:
             exc_info = sys.exc_info()
             msg = ",".join([str(item) for item in exc_info[1].args])

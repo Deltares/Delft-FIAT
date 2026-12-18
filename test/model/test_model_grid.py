@@ -100,6 +100,40 @@ def test_gridmodel_read_exposure_missing_variable(
         GridModel(settings)
 
 
+def test_gridmodel_read_exposure_reduce(
+    tmp_path: Path,
+    exposure_grid_path: Path,
+    model_settings: Callable[[str], GridSettings],
+):
+    # Copy the exposure with a time dimension for the first layer
+    p = Path(tmp_path, "spatial_time.nc")
+    with nc4.Dataset(exposure_grid_path) as ds_src, nc4.Dataset(p, "w") as ds_dst:
+        ds_src.set_auto_mask(False)
+        for name, dim in ds_src.dimensions.items():
+            ds_dst.createDimension(name, len(dim))
+        ds_dst.createDimension("time", 2)
+        for name, v in ds_src.variables.items():
+            attrs = {k: v.getncattr(k) for k in v.ncattrs()}
+            fill = attrs.pop("_FillValue", None)
+            dims = ("time", *v.dimensions) if name == "exposure1" else v.dimensions
+            out = ds_dst.createVariable(name, v.datatype, dims, fill_value=fill)
+            out.setncatts(attrs)
+            out[:] = np.stack([v[:], 2 * v[:]]) if name == "exposure1" else v[:]
+    settings = model_settings("grid_event.toml")
+    exposure = settings.to_dict()["exposure"]
+    exposure["variables"][0]["reduce"] = "max"
+    settings.update(exposure={**exposure, "file": p})
+
+    # Create the object
+    m = GridModel(settings)
+
+    # Assert the state, the first layer is reduced
+    var = m.exposure.variables["exposure1"]
+    assert var.reduce == {"time": "max"}
+    assert var.load().shape == (10, 10)
+    m.close()
+
+
 def test_gridmodel_read_exposure_reproj(
     caplog: Logger,
     model_settings: Callable[[str], GridSettings],
