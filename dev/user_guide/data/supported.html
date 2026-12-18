@@ -455,7 +455,10 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#settings-file" id="toc-settings-file" class="nav-link active" data-scroll-target="#settings-file">Settings file</a></li>
   <li><a href="#comma-seperated-values-csv" id="toc-comma-seperated-values-csv" class="nav-link" data-scroll-target="#comma-seperated-values-csv">Comma seperated values (CSV)</a></li>
   <li><a href="#geometry-files" id="toc-geometry-files" class="nav-link" data-scroll-target="#geometry-files">Geometry files</a></li>
-  <li><a href="#gridded-data-files" id="toc-gridded-data-files" class="nav-link" data-scroll-target="#gridded-data-files">Gridded data files</a></li>
+  <li><a href="#gridded-data-files" id="toc-gridded-data-files" class="nav-link" data-scroll-target="#gridded-data-files">Gridded data files</a>
+  <ul class="collapse">
+  <li><a href="#rotated-grids" id="toc-rotated-grids" class="nav-link" data-scroll-target="#rotated-grids">Rotated grids</a></li>
+  </ul></li>
   </ul>
 </nav>
     </div>
@@ -515,8 +518,17 @@ ul.task-list li input[type="checkbox"] {
 <li><a href="https://www.unidata.ucar.edu/software/netcdf/">NetCDF</a></li>
 </ul>
 <p>GeoTIFF files are accepted in plain form and in it’s cloud optimized form. NetCDF files need to comply with the GDAL standard for this format. This entails the presense of specific metadata</p>
+<section id="rotated-grids" class="level3">
+<h3 class="anchored" data-anchor-id="rotated-grids">Rotated grids</h3>
+<p>Grids do not have to be north-up. Any <em>affine</em> grid, e.g.&nbsp;the output of a model on a rotated grid, is read as is and does not have to be resampled first. This holds for hazard data and for grid exposure data. Both the geometry and the grid model support them, with the exception of weighted clipping (<code>clip_weighted</code>), which is only available for north-up grids.</p>
+<ul>
+<li><strong>NetCDF</strong>: add the 2D cell centre coordinates <code>xc</code> and <code>yc</code> (dimensions <code>(y, x)</code>, in the coordinate reference system of the file) and list them in the <code>coordinates</code> attribute of the data variables. When <code>xc</code> and <code>yc</code> are present they take precedence over 1D <code>x</code>/<code>y</code> or <code>lon</code>/<code>lat</code> axes. The dimensions <code>y</code> and <code>x</code> do not need a coordinate variable. FIAT fits an affine transform to the coordinates and checks every cell against it.</li>
+<li><strong>GeoTIFF</strong>: the transform, including the rotation, is read from the <code>ModelTransformationTag</code> (34264). When the model is run on a rotated grid, the GeoTIFF output has this tag as well.</li>
+</ul>
+<p>Only grids that are an exact affine map of the cell indices are supported (the cell centres lie on a regular, possibly rotated, lattice). Curvilinear or unstructured grids are rejected with an error. When the hazard and exposure grid are not identical, the exposure grid is resampled onto the hazard grid, which works for rotated grids too. A rotated grid is resampled with a nearest neighbour or linear interpolation like any other grid.</p>
 
 
+</section>
 </section>
 
 <a onclick="window.scrollTo(0, 0); return false;" role="button" id="quarto-back-to-top"><i class="bi bi-arrow-up"></i> Back to top</a></main> <!-- /main -->

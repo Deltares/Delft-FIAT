@@ -452,8 +452,11 @@ ul.task-list li input[type="checkbox"] {
 <ul>
 <li>Multiple vulnerability datasets in one file (netCDF)</li>
 <li>Support for category based grid calculations</li>
+<li>Support for rotated (affine) grids as hazard and grid exposure data (NetCDF and GeoTIFF)</li>
 <li>Support for writing geoTIFF files</li>
 <li>Grid layers (default and categorized) can combine multiple vulnerability datasets that share an axis type in one calculation, in the order of the links</li>
+<li><code>nodata</code> for hazard and grid exposure variables to set the nodata value of layers that have none in the file</li>
+<li><code>reduce</code> for hazard and grid exposure variables to reduce the non-spatial dimensions (e.g.&nbsp;time) of netCDF layers, by a reducer (<code>max</code>, <code>min</code>, <code>mean</code>, <code>sum</code>, <code>median</code>) or an index, for all dimensions or per dimension</li>
 </ul>
 </section>
 <section id="changed" class="level3">
@@ -462,6 +465,7 @@ ul.task-list li input[type="checkbox"] {
 <li>More verbose settings file</li>
 <li>Risk mode is defined globally</li>
 <li>Vector files now purely use the fast FlatGeobuf format</li>
+<li>Reprojecting a grid (<code>reproject</code>) interpolates in the index space of the source grid</li>
 </ul>
 </section>
 <section id="deprecated" class="level3">
@@ -471,6 +475,9 @@ ul.task-list li input[type="checkbox"] {
 <h3 class="anchored" data-anchor-id="fixed">Fixed</h3>
 <ul>
 <li>Numerous fixes</li>
+<li>Opening netCDF files with variables without <code>_FillValue</code> (e.g.&nbsp;SFINCS output) no longer fails</li>
+<li>The centroid of geometries (<code>area_method = "centroid"</code>) is no longer shifted by metres for projected coordinates, and always lies inside the polygon (or on the line)</li>
+<li>FlatGeobuf features without their own geometry type (e.g.&nbsp;written by GDAL) now use the layer’s type, so <code>area_method = "area"</code> includes all cells covered by a polygon instead of only the cells touched by its outline</li>
 </ul>
 </section>
 <section id="removed" class="level3">

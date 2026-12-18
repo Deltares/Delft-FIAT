@@ -491,6 +491,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#hazard-types" id="toc-hazard-types" class="nav-link" data-scroll-target="#hazard-types">Hazard types</a></li>
   <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a>
   <ul class="collapse">
+  <li><a href="#reducing-dimensions" id="toc-reducing-dimensions" class="nav-link" data-scroll-target="#reducing-dimensions">Reducing dimensions</a></li>
   <li><a href="#uniform-layers" id="toc-uniform-layers" class="nav-link" data-scroll-target="#uniform-layers">Uniform layers</a></li>
   </ul></li>
   <li><a href="#supported-formats" id="toc-supported-formats" class="nav-link" data-scroll-target="#supported-formats">Supported formats</a></li>
@@ -591,7 +592,25 @@ Caution
 <li><code>type</code>: the hazard type of the band (required).</li>
 <li><code>rp</code>: the return period of the band (required for every band in risk calculations).</li>
 <li><code>value</code>: a constant value, see <a href="#uniform-layers">uniform layers</a>.</li>
+<li><code>reduce</code>: how to reduce the non-spatial dimensions of the band, see <a href="#reducing-dimensions">reducing dimensions</a>.</li>
 </ul>
+<section id="reducing-dimensions" class="level3">
+<h3 class="anchored" data-anchor-id="reducing-dimensions">Reducing dimensions</h3>
+<p>A band (variable) of a netCDF file can have dimensions besides the spatial ones, e.g.&nbsp;the <code>timemax</code> dimension of <code>zsmax(timemax, n, m)</code> in SFINCS output. FIAT calculates with 2D grids, so these dimensions have to be reduced. FIAT stops with an error when a used band has such a dimension and no <code>reduce</code> entry. The reduction is applied when the data is read, so only the data that is needed is loaded. It also applies to <a href="../../user_guide/data/exposure/grid.html">grid exposure</a> layers.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[hazard.variables]]</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"zsmax"</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="dt">type</span> <span class="op">=</span> <span class="st">"water_level"</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="dt">reduce</span> <span class="op">=</span> <span class="st">"max"</span>                  <span class="co"># reduce all non-spatial dimensions with the maximum</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[[hazard.variables]]</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"zvolmax"</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="dt">type</span> <span class="op">=</span> <span class="st">"water_level"</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="dt">reduce</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">timemax</span><span class="op"> =</span> <span class="dv">3</span><span class="op"> }</span>        <span class="co"># per dimension: take index 3 (negative counts from the end)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<ul>
+<li>A reducer is one of <code>max</code>, <code>min</code>, <code>mean</code>, <code>sum</code> or <code>median</code>. Nodata cells are ignored; a cell that is nodata everywhere stays nodata.</li>
+<li>A table sets a reducer or an index per dimension, e.g.&nbsp;<code>{ time = "max", ens = 0 }</code>. Every non-spatial dimension of the band has to be in it.</li>
+</ul>
+</section>
 <section id="uniform-layers" class="level3">
 <h3 class="anchored" data-anchor-id="uniform-layers">Uniform layers</h3>
 <p>A <code>[[hazard.variables]]</code> entry with a <code>value</code> defines a uniform layer: a band that is not in the file and has the same (constant) value over the whole grid, e.g.&nbsp;a flood duration of 3 days. The <code>name</code> must be a <strong>new</strong> variable (not present in the file) and, like every entry, must have a <code>type</code>. Otherwise FIAT stops with an error when reading the hazard data.</p>

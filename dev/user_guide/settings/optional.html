@@ -550,7 +550,7 @@ Table&nbsp;1: Settings.toml input (optional fields)
 <td></td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;"><a href="#hazard.variables">name, type, rp, value</a></td>
+<td style="text-align: left;"><a href="#hazard.variables">name, type, rp, value, nodata, reduce</a></td>
 <td></td>
 <td>-</td>
 </tr>
@@ -615,7 +615,7 @@ Table&nbsp;1: Settings.toml input (optional fields)
 <td></td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><a href="#exposure.variables">name, type, vulnerability, fn_curve, values, value</a></td>
+<td style="text-align: left;"><a href="#exposure.variables">name, type, vulnerability, fn_curve, values, value, nodata, reduce</a></td>
 <td></td>
 <td>-</td>
 </tr>
@@ -671,6 +671,8 @@ Table&nbsp;1: Settings.toml input (optional fields)
 <li><code>type</code>: The hazard type, e.g.&nbsp;‘water_depth’ or ‘duration’ (required).</li>
 <li><code>rp</code>: The return period of the band (required for every band when <code>risk</code> is true).</li>
 <li><code>value</code>: Constant value of a uniform layer that is not in the file.</li>
+<li><code>nodata</code>: Nodata value of the band, used when the band has none in the file (the file wins).</li>
+<li><code>reduce</code>: How to reduce the non-spatial dimensions (e.g.&nbsp;time) of the band, see <a href="../../user_guide/data/hazard.html#reducing-dimensions">reducing dimensions</a>.</li>
 </ul>
 <p>See <a href="../../user_guide/data/hazard.html#settings">hazard data</a>.</p>
 </section>
@@ -684,6 +686,8 @@ Table&nbsp;1: Settings.toml input (optional fields)
 <li><code>fn_curve</code>: The curve id looked up in the linked vulnerability dataset(s) (required for type ‘default’).</li>
 <li><code>values</code>: The category-value variables of a categorized layer.</li>
 <li><code>value</code>: Constant value of a uniform layer that is not in the file.</li>
+<li><code>nodata</code>: Nodata value of the layer, used when the layer has none in the file (the file wins).</li>
+<li><code>reduce</code>: How to reduce the non-spatial dimensions (e.g.&nbsp;time) of the layer, see <a href="../../user_guide/data/hazard.html#reducing-dimensions">reducing dimensions</a>.</li>
 </ul>
 <p>See <a href="../../user_guide/data/exposure/grid.html#settings">grid exposure data</a>.</p>
 </section>
